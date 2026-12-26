@@ -2,14 +2,14 @@
 
 ClickUp: v2-13, parent "İç mimar Pro paketi" (z8tj1j61x2).
 
-Status: **PR 1 is merged (#356), behind `VITE_WALL_UNFOLDING`. PR 2 is specified in §13, reviewed (§13.9), and comes in two parts: 2a is merged (#359), 2b is in work.** The recommendations of §11 are the defaults; the owner signs them off later, Q1 together with v2-14 Q4.
+Status: **PR 1 is merged (#356), behind `VITE_WALL_UNFOLDING`. PR 2 (§13) is merged in two parts, 2a (#359) and 2b (#361). PR 3 is specified in §14, reviewed (§14.10), and in work.** The recommendations of §11 are the defaults; the owner signs them off later, Q1 together with v2-14 Q4.
 
 | PR | Content | Visible change |
 | -- | ------- | -------------- |
 | 1 | one wall of one room as DXF and PDF, with module widths, heights, openings and levels; the dialog; `VITE_WALL_UNFOLDING` | only with the flag on |
 | 2a | scale 1/20 and the choice of the scale, opening marks of the fronts (§13.1, §13.2) | only with the flag on |
 | 2b | sink, hob and tap, the faces of interior walls (§13.3, §13.4); a new branch after 2a | only with the flag on |
-| 3 | several walls side by side, with fold lines and jogs | only with the flag on |
+| 3 | several walls beside each other, on one page or several (§14) | only with the flag on |
 | 4 | the section along a straight line, with a spec of its own first (§8) | only with a flag |
 
 PR 1 alone meets the acceptance. Its first commit is the engine with its goldens, its second the web, so each can be reviewed alone.
@@ -409,3 +409,114 @@ a cabinet against the narrow end of an interior wall is on no sheet of that wall
 
 Changed after the review of the first version: the side of a wardrobe door is a choice that exists, so only the door of a top box is unknown (§13.2); the "?" on the door instead of a note with numbers, and a sentence that is true for appliances and outlines too; the smallest way of a sliding panel; the key; the numbers stay where they are; when a sink counts as let in (§13.3);
 hanging walls with a run, the count of the faces, the side of a run (§13.4); the scale is chosen by the caller (§13.1); two PRs.
+
+## 14. PR 3: several walls beside each other
+
+Read in the code of 2b. The paper sizes were measured with a prototype outside the repository that moves the present drawings of single walls beside each other and gives them to `planSheet`.
+
+### 14.1 What it is
+
+One file with several walls of a room: beside each other on one floor line, on one page when the scale allows it, with one legend, one set of notes and one title block. A file of one wall stays as it is, byte for byte.
+
+**The walls stand apart; they are not joined at a fold line.** Joined walls would have no room for the heights and levels between them. What it would save does not change a page either:
+
+| Room | Each wall with its dimensions, 1/20 | A3 at 1/20 | 1/50 | A3 at 1/50 |
+| ---- | ----------------------------------- | ---------- | ---- | ---------- |
+| L kitchen of the tests, 3.00 + 3.60 m, 16 rows in the legend | 209 × 152, 249 × 163 mm | 2 pages | 119 × 74, 141 × 85 mm | 1 page |
+| U kitchen, 3.00 + 3.60 + 3.00 m, 3 rows | 197 × 145, 227 × 152, 197 × 145 mm | 3 pages | 107 × 67, 119 × 74, 107 × 67 mm | 1 page, one row |
+| 4 × 3 m, all four walls | 187 to 265 mm wide | 4 pages | 97 to 145 mm wide | 1 page, two rows |
+| both faces of an interior wall of 3 m, 5 rows | 201 × 153 mm, twice | 2 pages | 111 × 76 mm, twice | 1 page |
+
+The L kitchen joined would still be 330 mm of wall at 1/20 and about 70 mm of dimensions beside it, more than the 390 mm of the frame. On A4 none of these fits at any scale, because of the legend and the notes.
+So the choice is one page for everything at 1/50, without opening marks, or a page for each wall at 1/20, with them.
+
+### 14.2 Which walls, and their order
+
+- **The choice** is in the present select, above the single walls:
+  - "Dolaplı duvarlar (2)": every wall and face with "(dolap var)". Only when there are two or more.
+  - "Bütün duvarlar (6)": every entry of the list, both faces of interior walls included. Only when there are two or more.
+- The dialog still opens with one wall. Any other selection of walls is not offered (§14.10).
+- **Order: as someone sees them who turns to the right in the room.** The right end of wall `i` is the left end of wall `i + 1` (`wallsOf`), so rising numbers go to the right.
+  The row begins after the longest run of walls that are not chosen, of two equal ones where the smaller number begins, and goes round the room once. In the test kitchen the L is walls 4 and 1, so the page shows **Duvar 4, Duvar 1**, with the corner between them. With all walls chosen it begins with wall 1. The faces of interior walls follow, in the order of the select.
+- **A corner** of an L kitchen is seen twice, as on the two sheets of today: the corner module from its front on one wall and with its other leg on the other. Nothing is cut at the corner, and the worktop runs to it on both.
+
+### 14.3 One drawing of several walls
+
+- A new pure function takes the views of some walls and gives one `PlanDrawing`: it draws each wall as today and moves its entities. `planSheet`, the PDF writer and the DXF writer do not change.
+- **Row:** the floors (±0,00) of the walls of a row are on one line. The gap between the outermost lines or texts of two walls is 10 mm on paper (`500 × annotationScale` in the drawing). Rows are 10 mm apart.
+- **Name:** under the lowest dimension of the row, at one height for the row and at the left end of each wall, its name in the size of a room name (3.5 mm). Beside it, in 2.5 mm, the neighbours at its corners when they are in the file: "← Duvar 4" and "Duvar 2 →". They are left out where the wall is too narrow for them; the name never is.
+  They also hold across a page, and a note says what they mean. Both arrows are in the font. A wall that goes on in line or set back (a jog) has the same arrows, and its note stays.
+- **Levels and heights** stay at each wall, since the ceiling and the cabinets can differ.
+- **DXF:** all walls in one row, in the same order, on one floor line, the gap as at 1/50; the header above, the legend at the right, the notes once.
+
+### 14.4 Scale and pages
+
+- **One scale for the file.** The caller chooses it, as today (§13.1). Each view is computed once and each wall drawn once for each scale that is tried; only the packing is repeated.
+- **Packing** keeps the order. First everything on one page, without the note on several pages. If that does not fit, each wall is tried alone, then the pages are filled with that note on each of them: a page takes the longest run of the next walls that `planSheet` accepts. Rows are broken at the width of the frame, then at the width left of the title block's column. A page never splits a wall.
+- **"Sığan en büyük" for several walls:** 1/20 on one page, else 1/50 on one page, else 1/50 on several, else 1/100 on several. 1/100 is never taken only to save a page, because a kitchen is crowded at it.
+- **A scale chosen by hand** is kept, on as many pages as it needs. 1/20 is how to get opening marks for a whole kitchen.
+- **When one wall alone does not fit,** nothing is downloaded. The engine returns that wall and not its name, so that the dialog names it in its own language, with today's advice.
+- "Pafta no" is `1/2`, `2/2`. The number of pages is known only after packing, so the title blocks are made last; their size does not depend on it.
+
+### 14.5 Numbers, legend and notes
+
+- **Numbers are the same in the whole file.** They are given once over all chosen walls; the legend of a page has the rows of that page, so its numbers can have gaps.
+- **An item is counted once on a page,** also when two walls show it. When it is drawn on one wall and built in on another, it is in the row without "Ankastre"; that is decided for the whole file, as the numbers are. Across pages the corner module is counted on each page that shows it; with more than one page a note says so: "Numaralar bütün sayfalarda aynıdır; birden çok sayfada görünen ürün her birinde sayılır." The numbers belong "bu dosyaya", not "bu paftaya".
+- **What is left out is said for the page.** `leave` gets an id with its kind (item, structure, structure opening, joinery, scan, rail, zone) besides the name. For each id of a page:
+  1. nothing is said when it is drawn or built in on a wall of the page, or is a structure or an opening of one whose face is on the page;
+  2. "away from here" (`OTHER_WALL`, `FREE`, `ON_PRODUCT`, `SCANNED_FAR`, `STRUCTURE_FAR`, `JOINERY_FAR`) counts only when no other wall of the page gives another reason. Otherwise a sink of wall 4 with an unknown depth, a hidden vase or a curtain would be "Başka duvarda" as well;
+  3. of several reasons that are left the first in the order of the table counts.
+- **Notes about one wall** name it: a turned product, a module in a corner that is not square, a wall that goes on, an opening or a thing that is completely hidden, a stair or the opening of an interior wall in front of it, an interior wall that hangs. "O parça ayrı paftadadır" is left out where it is on the same page.
+- **Notes about the page:** "Duvardan uzak" and "Bu yüzün önünde olmayan" become "Çizilen duvarların önünde olmayan", in a file of several pages "Bu sayfadaki duvarların önünde olmayan"; there "çizilmedi" becomes "bu sayfada çizilmedi" for what another page may show.
+- **Standing notes** are there once. The first reads "Duvarların karşıdan görünüşü. …"; the one on the rooms behind stays when a wall of the room is on the page. With the arrows of the names on the page, the note on sliding panels says "Kapaktaki ok".
+- `refusedOnWall` takes the ids of all walls of the page, so that a refused zone without a wall is not counted for each of them.
+
+### 14.6 Names
+
+| | One wall | Several |
+| - | -------- | ------- |
+| Sheet, the same on every page | "Duvar açınımı – Mutfak, Duvar 1" | "Duvar açınımı – Mutfak, dolaplı duvarlar", "… – Mutfak, bütün duvarlar" |
+| Files | `mutfak-duvar-1-acinim.dxf` | `mutfak-dolapli-duvarlar-acinim.dxf`, `mutfak-butun-duvarlar-acinim-pafta.pdf` |
+
+A name that does not fit its cell is clipped as today; the names under the walls are never clipped.
+
+### 14.7 The dialog, also at 390 px
+
+- No new control: two more lines in the select, which is as wide as the dialog. Checkboxes for each wall would add up to a dozen rows of 44 px above the paper and the scale.
+- After the download: `pagesUsed`. When the design has modules and the scale is not 1/20, `severalNoMarks` follows, also under a scale chosen by hand.
+- `hint` and `failed` speak of one wall; a group has its own (`hintSeveral`, `failedSeveral`).
+- "Hazırlanıyor" and the guard for another choice meanwhile stay. Several walls take several times as long as one; the time for ten walls with many modules is measured in the PR.
+- If a chosen group shrinks to fewer than two walls while the dialog is open, the select goes back to the first wall, as for a deleted wall.
+
+| Key (`editor.unfolding.*`) | tr | en |
+| -------------------------- | -- | -- |
+| `cabinetWalls` | Dolaplı duvarlar ({{n}}) | Walls with cabinets ({{n}}) |
+| `everyWall` | Bütün duvarlar ({{n}}) | All walls ({{n}}) |
+| `pagesUsed` | {{count}} sayfa, 1/{{scale}} ölçekle hazırlandı. | {{count}} pages were made at 1/{{scale}}. (one: 1 page was made at 1/{{scale}}.) |
+| `severalNoMarks` | Bu ölçekte kapak açılışları gösterilmez. 1/20 seçersen duvarlar ayrı sayfalara bölünebilir; bir duvar tek başına sığmazsa dosya hazırlanmaz. | Door openings are not shown at this scale. At 1/20 the walls may be split over several pages; if one wall does not fit by itself, no file is made. |
+| `hintSeveral` | Seçilen duvarlar aynı ölçekte yan yana; kapı ve pencereler, dolap modülleri, ölçüler ve kotlar. | The chosen walls beside each other at one scale, with their doors and windows, cabinet modules, dimensions and levels. |
+| `failedSeveral` | Bu duvarlar çizilemedi. Hiçbir dosya indirilmedi. | These walls could not be drawn. Nothing was downloaded. |
+
+### 14.8 Goldens and tests
+
+- **Unchanged, byte for byte:** every golden of today. A file of one wall goes the same way as before.
+- **New goldens:** the L kitchen on one page at 1/50 and on two at 1/20, its DXF, a room with all walls in two rows, faces A and B.
+- **Order, by hand:** {4, 1} gives 4, 1; {1, 2} gives 1, 2; {1, 3} gives 1, 3; all begin with 1; five walls with two gaps; faces last.
+- **Place:** one floor line in a row, also with a raised floor; no text of one wall on another; the arrows name the wall at that corner, on a clockwise room as well.
+- **Counts:** the corner module once on one page and once on each of two; every item of the scene is drawn, has a row, or is in exactly one reason of the page (the test of today, over the walls of a page); a lamp in the corner is counted once.
+- **Pages:** no wall is lost, doubled or split; the order holds; the automatic choice gives 1/20, 1/50 on one page, 1/50 on several and 1/100 in one case each; one wall that is too long refuses the file and is named.
+- **Web:** the two lines appear and disappear with the walls, names of files, `pagesUsed` in both languages, a group that shrinks, the last page has its number, axe.
+- **Pictures:** the L kitchen on one page and on two, all walls, the dialog at 1440×900 and 390 px.
+
+### 14.9 Files, delivery and limits
+
+**Engine:** `planUnfoldingPages.ts` (new: order, rows, pages), `planUnfolding.ts` (one wall as a part, numbers and notes for several), `wallUnfolding.ts` and `planUnfoldingLeftOut.ts` (ids). **Web:** `unfolding.ts`, `UnfoldingDialog.tsx`, `planExport.ts` (names), locales.
+**Not touched:** `planSheet.ts`, `planDxf.ts`, `planPdf.ts` (it takes several sheets already), schema, API, `runs/`.
+
+One PR behind `VITE_WALL_UNFOLDING`, in three commits: ids and notes for several walls, with no visible change; rows, pages and order; the dialog.
+
+**Limits:** no fold lines and no joined worktop at a corner; no free selection of walls; one room in a file; a legend or notes that alone do not fit refuse the file, as today.
+
+### 14.10 Decided
+
+Reviewed against the code of 2b; the text above has the corrections. Decided as recommended: two groups in the select and no list of checkboxes; walls apart with arrows and no fold line; one page at 1/50 before several at 1/20, and the dialog says how to get the opening marks; "Bütün duvarlar" includes the faces of interior walls.
