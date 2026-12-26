@@ -1,5 +1,5 @@
 import {
-  effectiveAnchor, effectiveOpeningKind, isDesignZoneOfKind, type OpeningKind, type PlacedItem, type SceneDocument, type Vec2,
+  DESIGN_ID_PREFIX, effectiveAnchor, effectiveOpeningKind, isDesignZoneOfKind, type OpeningKind, type PlacedItem, type SceneDocument, type Vec2,
 } from '@keyif/scene-schema';
 import { effectiveCapturedObjects } from './capturedEdits';
 import { ceilingRegions, regionHeightAt } from './ceilingRegions';
@@ -16,20 +16,24 @@ import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } fro
 import { floorElevationAt, raisedHoles, raisedOutline } from './raisedAreas';
 import { itemWallSegment } from './runs/walls';
 import type { RunPartsResult } from './runs/parts';
-import type { RunsLayout } from './runs/types';
+import type { RunLayout, RunsLayout } from './runs/types';
 import { interiorWallAxis } from './structureOpenings';
 import { isHangingWall, structureBottom, structureCorners } from './structures';
 import type { TemplateCatalog } from './templateCatalog';
 import type { ProductDims } from './validation';
 import { WINDOW_DRESSING } from './wallItemChecks';
+import { facedWall } from './wallIds';
 import { recessParts } from './wallTreatments';
 
 /**
  * PRO-V2-13 (docs/tasks/pro/PRO-V2-13-elevations.md): what is seen of one wall of a room, straight on, as rectangles with a depth, and which of
- * their lines are visible. Pure; metres. The frame (§4): `u` along the wall from its start (left to right, seen from inside), `y` up from the main
+ * their lines are visible. Pure; metres. The frame (§4): `u` along the wall from the viewer's left (`facedWall`), `y` up from the main
  * finished floor, `d` into the room. From known sizes and parts only, never from a mesh (D2).
  */
 export type Span = [from: number, to: number];
+
+/** A wall of the room by its index, or one face of an interior wall (§13.4). */
+export type UnfoldingWall = number | { structureId: string; side: 'A' | 'B' };
 
 export interface UnfoldingProduct {
   /** Empty for an off-platform product that was deleted; the caller writes the label. */
@@ -102,7 +106,9 @@ export interface UnfoldingFront { id: string; key: string; opening: FrontOpening
 export interface UnfoldingEdge { u: Span; y: Span }
 
 export interface UnfoldingView {
-  wallIndex: number;
+  wall: UnfoldingWall;
+  /** "Duvar 2", "Bölme 1, A yüzü": the sheet is in Turkish. */
+  name: string;
   length: number;
   floor: UnfoldingEdge[];
   ceiling: UnfoldingEdge[];
@@ -114,6 +120,8 @@ export interface UnfoldingView {
   lines: UnfoldingLine[];
   /** The tops of the cornices that are seen. */
   cornices: number[];
+  /** Of an interior wall that hangs from the ceiling: the height of its lower edge. */
+  hangingFrom?: number;
   /** §4: where a parallel wall goes on; `offset` is positive in front of this wall and 0 where a straight wall is in two pieces. */
   jogs: { side: 'left' | 'right'; offset: number; wallIndex: number }[];
   leftOut: UnfoldingLeftOut;
@@ -296,11 +304,43 @@ const area = (r: Tenths): number => (r.u[1] - r.u[0]) * (r.y[1] - r.y[0]);
 
 // ----- the view -----------------------------------------------------------------------------------------------------------------
 
-/** Everything that is seen of wall `wallIndex` of the room, and everything that is left out, sorted by its reason. */
-export function unfoldingView(input: WallUnfoldingInput, wallIndex: number): UnfoldingView {
+const sameWall = (a: UnfoldingWall, b: UnfoldingWall): boolean =>
+  typeof a === 'number' || typeof b === 'number' ? a === b : a.structureId === b.structureId && a.side === b.side;
+/** The linings of the design from floor to ceiling, which the engine also keeps as interior walls. */
+const liningsOf = (scene: SceneDocument): ReadonlySet<string> => new Set((scene.designZones ?? []).filter((z) => isDesignZoneOfKind(z, 'WALL_ZONE')).map((z) => `${DESIGN_ID_PREFIX}${z.id}`));
+/** The number of an interior wall: its place among all of them, as in the wall picker of the kitchen. */
+const interiorWalls = (room: Pick<DesignRoom, 'structures'>, scene: SceneDocument) => {
+  const linings = liningsOf(scene);
+  return (room.structures ?? []).filter((s) => s.kind === 'WALL' && !linings.has(s.id));
+};
+const wallName = (number: number, side?: 'A' | 'B'): string => (side ? `Bölme ${number}, ${side} yüzü` : `Duvar ${number}`);
+
+export interface UnfoldingWallChoice { wall: UnfoldingWall; number: number; side?: 'A' | 'B'; name: string; cabinets: boolean }
+/**
+ * §13.4: the walls that have a sheet, in the order of the select: those of the (effective) room, then both faces of every interior wall. A face of a
+ * wall that hangs from the ceiling is one only with a run on it.
+ */
+export function unfoldingWalls(room: Pick<DesignRoom, 'floorPolygon' | 'walls' | 'structures'>, scene: SceneDocument): UnfoldingWallChoice[] {
+  const filled = new Set(scene.items.map((i) => i.runId)), runs = (scene.kitchenRuns ?? []).filter((r) => filled.has(r.id)).map((r) => r.wall);
+  return [
+    ...room.floorPolygon.map((_, wall): UnfoldingWallChoice => {
+      const id = room.walls?.[wall]?.id;
+      return { wall, number: wall + 1, name: wallName(wall + 1), cabinets: id !== undefined && runs.some((r) => 'wallId' in r && r.wallId === id) };
+    }),
+    ...interiorWalls(room, scene).flatMap((s, i) => (['A', 'B'] as const).flatMap((side): UnfoldingWallChoice[] => {
+      const wall = { structureId: s.id, side }, cabinets = runs.some((r) => 'structureId' in r && sameWall(r, wall));
+      return isHangingWall(s) && !cabinets ? [] : [{ wall, number: i + 1, side, name: wallName(i + 1, side), cabinets }];
+    })),
+  ];
+}
+
+/** Everything that is seen of one wall, and everything that is left out, sorted by its reason. Throws a RangeError for a wall that is not there. */
+export function unfoldingView(input: WallUnfoldingInput, which: UnfoldingWall): UnfoldingView {
   const { room, scene, dims, templates, products } = input;
-  const outline = ensureCounterClockwise(room.floorPolygon), walls = wallsOf(outline), wall = walls[wallIndex];
-  if (!wall || !(wall.length > 0)) throw new RangeError(`no wall ${wallIndex}`);
+  const outline = ensureCounterClockwise(room.floorPolygon), walls = wallsOf(outline), faced = typeof which === 'number' ? null : facedWall(room, which), wall = faced ? faced.segment : walls[which as number];
+  if (!wall || !(wall.length > 0)) throw new RangeError(`no wall ${JSON.stringify(which)}`);
+  /** Zones, lights, curtains and products are stored only for the walls of the room. */
+  const wallIndex = typeof which === 'number' ? which : null, self = typeof which === 'number' ? undefined : room.structures!.find((s) => s.id === which.structureId)!;
   const at = frameOf(wall), { length } = wall, design = designOf(room);
   const ringOf = (ring: readonly Vec2[], to = at): Local[] => ring.map(to);
   const shapes: Shape[] = [], leftOut: UnfoldingLeftOut = {};
@@ -342,9 +382,11 @@ export function unfoldingView(input: WallUnfoldingInput, wallIndex: number): Unf
     fixed.push({ id: `joinery:${o.zoneId}`, name: 'sabit mobilya' });
   }
   // Columns and interior walls. A lining from floor to ceiling is one of the zones above, and a wall for the engine.
-  const linings = new Set((scene.designZones ?? []).filter((z) => isDesignZoneOfKind(z, 'WALL_ZONE')).map((z) => `dz:${z.id}`));
+  const linings = liningsOf(scene);
+  const hangingFrom = self && isHangingWall(self) ? structureBottom(self, room.ceilingHeight) : undefined;
+  if (hangingFrom !== undefined) shapes.push({ id: 'edge', layer: 'WALL', u: [0, length], y: [hangingFrom, Math.max(hangingFrom, ...ceiling.flatMap((e) => e.y))], d: [0, ON_FACE], covers: false, open: 'TOP', clip: true });
   for (const s of room.structures ?? []) {
-    if (linings.has(s.id)) continue;
+    if (linings.has(s.id) || s.id === self?.id) continue;
     const ring = ringOf(structureCorners(s)), face = faceOver(hull(ring.map((p) => p[0])));
     if (!isAtWall(ring, length, face)) { leave('STRUCTURE_FAR'); continue; }
     const hanging = isHangingWall(s), part = clipRing(ring, 1, face + AT_WALL, -1);
@@ -356,8 +398,8 @@ export function unfoldingView(input: WallUnfoldingInput, wallIndex: number): Unf
     const { dir } = interiorWallAxis(s), endOn = Math.abs(dir[0] * wall.inwardNormal[0] + dir[1] * wall.inwardNormal[1]) >= STRAIGHT;
     for (const o of room.structureOpenings ?? []) if (o.structureId === s.id) leave(endOn ? 'STRUCTURE_OPENING_SIDE' : 'STRUCTURE_OPENING', OPENING_NAME[effectiveOpeningKind(o)].toLocaleLowerCase('tr'));
   }
-  const openings = room.openings.filter((o) => o.wallIndex === wallIndex).map((o) => ({
-    id: o.id, kind: effectiveOpeningKind(o), type: o.type, u: [o.offset, o.offset + o.width] as Span, y: [o.sillHeight, o.sillHeight + o.height] as Span,
+  const openings = (faced ? (room.structureOpenings ?? []).filter((o) => o.structureId === self!.id) : room.openings.filter((o) => o.wallIndex === wallIndex)).map((o) => ({
+    id: o.id, kind: effectiveOpeningKind(o), type: o.type, u: faced ? hull([faced.alongOf(o.offset), faced.alongOf(o.offset + o.width)]) : ([o.offset, o.offset + o.width] as Span), y: [o.sillHeight, o.sillHeight + o.height] as Span,
   }));
   for (const o of openings) {
     const face = faceOver(o.u);
@@ -366,12 +408,17 @@ export function unfoldingView(input: WallUnfoldingInput, wallIndex: number): Unf
 
   // Products and modules.
   const byId = new Map(scene.items.map((i) => [i.id, i]));
-  /** The wall an item hangs on or its run stands on; −1 is the face of an interior wall. */
-  const mountedOn = (item: PlacedItem): number | null => {
-    const frame = item.runId !== undefined && input.layout.memberOf.get(item.id) === item.runId ? input.layout.runs.get(item.runId)?.frame : null;
-    if (frame) return frame.roomWallIndex ?? -1;
-    return itemWallSegment(item, room, input.layout, walls)?.index ?? null;
+  /** The frame of a run has only the structure; the side is in the run. */
+  const isHere = ({ frame, run }: Pick<RunLayout, 'frame' | 'run'>): boolean => frame !== null && (typeof which === 'number' ? frame.roomWallIndex === which : 'structureId' in run.wall && sameWall(run.wall, which));
+  /** Whether an item hangs on this wall or its run stands on it; null where it belongs to no wall. */
+  const mountedOn = (item: PlacedItem): boolean | null => {
+    const layout = item.runId !== undefined && input.layout.memberOf.get(item.id) === item.runId ? input.layout.runs.get(item.runId) : undefined;
+    if (layout?.frame) return isHere(layout);
+    const segment = itemWallSegment(item, room, input.layout, walls);
+    return segment && segment.index === wallIndex;
   };
+  /** The other walls that have a sheet. */
+  const others = unfoldingWalls(room, scene).filter((w) => !sameWall(w.wall, which)).flatMap(({ wall: w }) => (typeof w === 'number' ? (walls[w] ?? []) : (facedWall(room, w)?.segment ?? [])));
   const rail = (id: string) => scene.curtainRails?.find((r) => r.id === id);
   const subjects: Omit<UnfoldingSubject, 'seen' | 'faces'>[] = [], bands: Record<'WORKTOP' | 'PLINTH' | 'CORNICE', Band[]> = { WORKTOP: [], PLINTH: [], CORNICE: [] };
   const fronts: (Omit<UnfoldingFront, 'faces'> & { shapes: string[] })[] = [];
@@ -412,7 +459,7 @@ export function unfoldingView(input: WallUnfoldingInput, wallIndex: number): Unf
     if (!built || subject.outlineOnly) { box(); return; }
 
     // D8: only a member of a run on this wall leaves its plinth and worktop to the run.
-    const byRun = mountedOn(item) === wallIndex && input.parts.inRun.has(item.id);
+    const byRun = mountedOn(item) === true && input.parts.inRun.has(item.id);
     const c = Math.cos(yaw), s = Math.sin(yaw);
     const inFrame = (x: number, z: number): Local => at([item.position.x + x * c + z * s, item.position.z - x * s + z * c]);
     const bandOf = (p: Part): Band => {
@@ -447,16 +494,17 @@ export function unfoldingView(input: WallUnfoldingInput, wallIndex: number): Unf
     const { ring } = footprint(item, size), local = ringOf(ring), mounted = mountedOn(item);
     const here = isAtWall(local, length, faceOver(hull(local.map((p) => p[0]))));
     if (item.anchor === 'CEILING') { leave(here ? 'CEILING_NEAR' : 'CEILING_FAR'); continue; }
-    const curtainWall = item.host?.kind === 'RAIL' ? rail(item.host.railId)?.wallIndex : WINDOW_DRESSING.has(size.categorySlug ?? '') ? (mounted ?? (here ? wallIndex : null)) : undefined;
-    if (curtainWall === wallIndex) { leave('CURTAIN'); continue; }
-    if (mounted === wallIndex || (curtainWall === undefined && here)) { addSubject(item, size); continue; }
-    leave(mounted !== null || walls.some((w) => w.index !== wallIndex && isAtWall(ringOf(ring, frameOf(w)), w.length)) ? 'OTHER_WALL' : 'FREE');
+    /** Whether it is a curtain of this wall; undefined for everything that is no curtain. */
+    const hung = item.host?.kind === 'RAIL' ? rail(item.host.railId) : undefined, curtain = hung ? hung.wallIndex === wallIndex : item.host?.kind !== 'RAIL' && WINDOW_DRESSING.has(size.categorySlug ?? '') ? (mounted ?? here) : undefined;
+    if (curtain) { leave('CURTAIN'); continue; }
+    if (mounted || (curtain === undefined && here)) { addSubject(item, size); continue; }
+    leave(mounted !== null || others.some((w) => isAtWall(ringOf(ring, frameOf(w)), w.length)) ? 'OTHER_WALL' : 'FREE');
   }
   for (const r of scene.curtainRails ?? []) leave(r.wallIndex === wallIndex ? 'CURTAIN' : 'RAIL_OTHER_WALL');
 
   // The pieces of the runs of this wall, and the cornice of the next wall's run over its modules that are seen here (D8).
   for (const [runId, { parts }] of input.parts.runs) {
-    const run = input.layout.runs.get(runId), mine = run?.frame?.roomWallIndex === wallIndex;
+    const run = input.layout.runs.get(runId), mine = run !== undefined && isHere(run);
     for (const p of parts) {
       const role = p.role === 'WORKTOP' ? 'WORKTOP' : p.role === 'PLINTH' || p.role === 'PLINTH_RETURN' ? 'PLINTH' : 'CORNICE';
       const quad = ringOf(p.quad);
@@ -512,10 +560,12 @@ export function unfoldingView(input: WallUnfoldingInput, wallIndex: number): Unf
   for (const m of marks) if (m.faces.length === 0) leave('SCANNED_HIDDEN');
 
   return {
-    wallIndex, length, floor, ceiling, lines, leftOut, subjects: found, openings: openings.map((o) => ({ ...o, faces: facesOf(`opening:${o.id}`) })),
+    wall: which, name: typeof which === 'number' ? wallName(which + 1) : wallName(interiorWalls(room, scene).findIndex((s) => s.id === which.structureId) + 1, which.side), length, floor, ceiling, lines, leftOut, subjects: found, openings: openings.map((o) => ({ ...o, faces: facesOf(`opening:${o.id}`) })),
     fronts: fronts.map(({ shapes: ids, ...f }) => ({ ...f, faces: ids.flatMap((id) => faces.get(id) ?? []) })), existing: marks.filter((m) => m.faces.length > 0),
     cornices: shapes.filter((s) => s.id.startsWith('run:CORNICE:') && faces.has(s.id)).map((s) => s.y[1]),
-    jogs: ([['left', -1], ['right', 1]] as const).flatMap(([side, step]) => {
+    ...(hangingFrom === undefined ? {} : { hangingFrom }),
+    // An interior wall has no neighbour that goes on in its line.
+    jogs: wallIndex === null ? [] : ([['left', -1], ['right', 1]] as const).flatMap(([side, step]) => {
       const along = (steps: number) => { const w = walls[(wallIndex + step * steps + walls.length) % walls.length]!; return w.dir[0] * wall.dir[0] + w.dir[1] * wall.dir[1] >= STRAIGHT ? w : null; };
       const inLine = along(1), next = inLine ?? (walls.length < 5 ? null : along(2));
       if (!next) return [];

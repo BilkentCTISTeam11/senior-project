@@ -8,7 +8,7 @@ import { leftOutNotes, refusedOnWall, tally, UNFOLDING_CONFLICTS, UNFOLDING_LEFT
 import { lineMember } from './runs/parts.testkit';
 import { rectRoom, sceneOf } from './runs/runs.testkit';
 import { STORAGE_CATALOG, storageDims, storageMember } from './storage/storageRuns.testkit';
-import { unfoldingView, type WallUnfoldingInput } from './wallUnfolding';
+import { unfoldingView, type UnfoldingWall, type WallUnfoldingInput } from './wallUnfolding';
 
 /** PRO-V2-13 D5: nothing is left out without a word. */
 const REASONS = Object.keys(UNFOLDING_LEFT_OUT) as UnfoldingLeftOutReason[];
@@ -94,7 +94,7 @@ describe('on a sheet', () => {
   });
   /** Every item of the scene is drawn, has a legend row, or is counted in exactly one reason. */
   it.each([['everything', () => ({ input: everything(), wall: 0 })], ['kitchen 1', () => ({ input: unfoldingKitchen(), wall: 0 })], ['kitchen 2', () => ({ input: unfoldingKitchen(), wall: 3 })],
-    ...(Object.keys(SMALL_ROOMS) as SmallRoom[]).map((n) => [n, SMALL_ROOMS[n]] as const)] as [string, () => { input: WallUnfoldingInput; wall: number }][])('%s: no item goes missing', (_name, make) => {
+    ...(Object.keys(SMALL_ROOMS) as SmallRoom[]).map((n) => [n, SMALL_ROOMS[n]] as const)] as [string, () => { input: WallUnfoldingInput; wall: UnfoldingWall }][])('%s: no item goes missing', (_name, make) => {
     const { input, wall } = make(), view = unfoldingView(input, wall), n = (r: UnfoldingLeftOutReason) => view.leftOut[r]?.length ?? 0;
     const rails = input.scene.curtainRails ?? [], lamps = (input.room.capturedObjects ?? []).filter((o) => o.anchor === 'CEILING' && o.visible).length;
     const items = n('OTHER_WALL') + n('FREE') + n('ON_PRODUCT') + n('UNKNOWN_PRODUCT') + n('CEILING_NEAR') + n('CEILING_FAR') - lamps + n('CURTAIN') - rails.filter((r) => r.wallIndex === wall).length;

@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { unfoldingWalls, type UnfoldingWall } from '@keyif/scene-engine';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
@@ -9,7 +10,7 @@ import { PlanExportAck } from '../../rooms/PlanExportAck';
 import { downloadBytesFile, downloadTextFile, usePlanExportAck, type SheetPaper } from '../../rooms/planExport';
 import { painted, SheetFields, useDialogFocus, useTitleBlock } from '../../rooms/planSheetForm';
 import { useRoom } from '../editor.api';
-import { useEditorStore } from '../editor.store';
+import { selectEffectiveRoom, useEditorStore } from '../editor.store';
 import { UNFOLDING_SCALES, unfoldingDxf, unfoldingInputOf, unfoldingSheet, type UnfoldingScale } from '../unfolding';
 import { unfoldingBlockReason } from '../unfoldingGate';
 import { useEditorHomeStairs } from '../useEditorHomeStairs';
@@ -22,18 +23,21 @@ type Scale = 'auto' | UnfoldingScale;
 /** What to try after a refusal. A smaller scale seldom helps on A4: the legend and the notes keep their size. */
 const suggestion = (paper: SheetPaper, scale: Scale): string =>
   paper === 'A4' ? 'homes.export.fitTryA3' : scale === 20 ? 'editor.unfolding.fitTry50' : scale === 50 ? 'homes.export.fitTry100' : 'homes.export.fitTryDxf';
+/** The value of a wall in the select. */
+const keyOf = (wall: UnfoldingWall): string => (typeof wall === 'number' ? String(wall) : `${wall.side}:${wall.structureId}`);
 type Refusal = Extract<ReturnType<typeof unfoldingSheet>, { ok: false }>;
 
 /** PRO-V2-13 §7: exports the unfolding of one wall as DXF or as a PDF sheet. Opened from the "Kamera" menu, over the whole page. */
 export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const acknowledged = usePlanExportAck();
-  const walls = useEditorStore((s) => s.room?.floorPolygon.length ?? 0);
+  const drawnRoom = useEditorStore(selectEffectiveRoom);
+  const scene = useEditorStore((s) => s.scene);
+  const walls = useMemo(() => (drawnRoom && scene ? unfoldingWalls(drawnRoom, scene) : []), [drawnRoom, scene]);
   const dirty = useEditorStore((s) => s.dirty);
-  const interiorRun = useEditorStore((s) => s.scene?.kitchenRuns?.some((r) => 'structureId' in r.wall) ?? false);
-  const [chosen, setWall] = useState(() => useEditorStore.getState().elevationWall);
+  const [chosen, setWall] = useState(() => keyOf(useEditorStore.getState().elevationWall));
   // The room can lose a wall while the dialog is open.
-  const wall = Math.max(0, Math.min(chosen, walls - 1));
+  const wall = walls.find((w) => keyOf(w.wall) === chosen) ?? walls[0];
   const [format, setFormat] = useState<'dxf' | 'pdf'>('dxf');
   const [paper, setPaper] = useState<SheetPaper>('A3');
   const [scale, setScale] = useState<Scale>('auto');
@@ -50,7 +54,8 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
   const roomName = room?.name ?? '';
   const title = useTitleBlock({ enabled: pdf, project: home?.name ?? roomName, projectId: home?.project?.id ?? undefined });
   const { dialogRef, headingRef } = useDialogFocus(onClose);
-  const wallName = t('editor.wallN', { n: wall + 1 });
+  const nameOf = (w: (typeof walls)[number]) => (w.side ? t('editor.kitchen.pick.face', { n: w.number, side: w.side }) : t('editor.wallN', { n: w.number }));
+  const wallName = wall && nameOf(wall);
 
   /** Another choice: what was said about the last one no longer holds. */
   const choices = useRef(0);
@@ -69,13 +74,13 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
       const blocked = unfoldingBlockReason();
       if (blocked) { setError(blocked); return; }
       const input = unfoldingInputOf(useEditorStore.getState(), roomName, stairs);
-      if (!input) { setError('editor.unfolding.failed'); return; }
+      if (!input || !wall) { setError('editor.unfolding.failed'); return; }
       if (!pdf) {
-        const file = unfoldingDxf(input, wall);
+        const file = unfoldingDxf(input, wall.wall);
         downloadTextFile(file.name, file.content, 'application/dxf');
         return;
       }
-      const date = new Date(), built = unfoldingSheet(input, wall, { paper, scale, title: title.values, date });
+      const date = new Date(), built = unfoldingSheet(input, wall.wall, { paper, scale, title: title.values, date });
       if (!built.ok) { if (still()) setNotFit(built); return; }
       const writer = await loadWriter(), font = await writer.loadPlanFont().catch(() => null);
       if (!font) { setError('editor.unfolding.writerFailed'); return; }
@@ -105,11 +110,10 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
         <div className="mt-4 space-y-4">
           <label className="block text-sm">
             <span className="mb-1 block font-medium">{t('editor.unfolding.wall')}</span>
-            <select className={SELECT} value={wall} onChange={(event) => choose(() => setWall(Number(event.target.value)))}>
-              {Array.from({ length: walls }, (_, i) => <option key={i} value={i}>{t('editor.wallN', { n: i + 1 })}</option>)}
+            <select className={SELECT} value={wall && keyOf(wall.wall)} onChange={(event) => choose(() => setWall(event.target.value))}>
+              {walls.map((w) => <option key={keyOf(w.wall)} value={keyOf(w.wall)}>{w.cabinets ? t('editor.unfolding.withCabinets', { wall: nameOf(w) }) : nameOf(w)}</option>)}
             </select>
           </label>
-          {interiorRun && <p className="text-sm text-ink-500">{t('editor.unfolding.interiorRun')}</p>}
           <label className="block text-sm">
             <span className="mb-1 block font-medium">{t('homes.export.format')}</span>
             <select className={SELECT} value={format} onChange={(event) => choose(() => setFormat(event.target.value as 'dxf' | 'pdf'))}>

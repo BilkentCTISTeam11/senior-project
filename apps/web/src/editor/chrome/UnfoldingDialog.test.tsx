@@ -229,20 +229,67 @@ describe('the dialog', () => {
   });
   it('a wall that cannot be drawn downloads nothing', async () => {
     await open();
-    act(() => useEditorStore.setState({ scene: { ...store().scene!, items: null } as never }));
+    act(() => useEditorStore.setState({ room: { ...store().room!, capturedObjects: null } as never }));
     await download('DXF indir');
     expect(downloads).toEqual([]);
     expect(alert()).toBe('Bu duvar çizilemedi. Hiçbir dosya indirilmedi.');
   });
-  it('a wall that goes while the dialog is open: the last one is chosen, on the screen and in the file', async () => {
+  it('a wall that goes while the dialog is open: the first one is chosen, on the screen and in the file', async () => {
     const room = store().room!;
     act(() => useEditorStore.setState({ elevationWall: 4, room: { ...room, floorPolygon: [...room.floorPolygon, [-0.5, 1]] } }));
     await open();
     expect(select('Duvar').value).toBe('4');
     act(() => useEditorStore.setState({ room }));
-    expect(select('Duvar').value).toBe('3');
+    expect(select('Duvar').value).toBe('0');
     await download('DXF indir');
-    expect(downloads).toEqual(['mutfak-duvar-4-acinim.dxf']);
+    expect(downloads).toEqual(['mutfak-duvar-1-acinim.dxf']);
+  });
+  describe('interior walls', () => {
+    const part = (id: string, z: number) => ({ id, kind: 'WALL' as const, shape: 'RECT' as const, x: 1.5, z, width: 1.5, depth: 0.1, rotationY: 0 });
+    const names = (label = 'Duvar') => [...select(label).options].map((o) => o.textContent);
+    const face = { structureId: 'p', side: 'B' as const };
+    beforeEach(() => {
+      const scene = store().scene!;
+      useEditorStore.setState({ room: { ...store().room!, structures: [part('p', 1)] }, scene: { ...scene, items: scene.items.map((i) => ({ ...i, runId: 'r', runOffset: 0 })), kitchenRuns: [{ id: 'r', kind: 'BASE', wall: face, fixedEnd: 'START', inset: 0 }] } as never });
+    });
+    it('both faces stand after the walls of the room, and the one with cabinets says so', async () => {
+      await open();
+      expect(names()).toEqual(['Duvar 1', 'Duvar 2', 'Duvar 3', 'Duvar 4', 'Bölme 1, A yüzü', 'Bölme 1, B yüzü (dolap var)']);
+      expect(select('Duvar').value).toBe('1');
+      expect((await axe(dialog()!)).violations).toEqual([]);
+    });
+    it('the DXF, the sheet and their files have the name of the face, without the word about cabinets', async () => {
+      await open();
+      await pick('Duvar', 'B:p');
+      await download('DXF indir');
+      expect(await text(blobs[0]!)).toContain('Mutfak, B\\U+00F6lme 1, B y\\U+00FCz\\U+00FC');
+      await pick('Biçim', 'pdf');
+      await download('PDF indir');
+      expect(downloads).toEqual(['mutfak-bolme-1-b-yuzu-acinim.dxf', 'mutfak-bolme-1-b-yuzu-acinim-pafta.pdf']);
+      expect((state.pdf as ReturnType<typeof vi.fn>).mock.calls[0]![2]).toMatchObject({ title: 'Duvar açınımı – Mutfak, Bölme 1, B yüzü' });
+    });
+    it('a wall that is deleted while the dialog is open: back to the first wall, never to another interior wall', async () => {
+      act(() => useEditorStore.setState({ room: { ...store().room!, structures: [part('p', 1), part('q', 1.4)] } as never }));
+      await open();
+      await pick('Duvar', 'A:p');
+      act(() => useEditorStore.setState({ room: { ...store().room!, structures: [part('q', 1.4)] } as never }));
+      expect(names().slice(4)).toEqual(['Bölme 1, A yüzü', 'Bölme 1, B yüzü']);
+      expect(select('Duvar').value).toBe('0');
+      await download('DXF indir');
+      expect(downloads).toEqual(['mutfak-duvar-1-acinim.dxf']);
+    });
+    it('a refusal names the face; English', async () => {
+      act(() => useEditorStore.setState({ room: { ...store().room!, structures: [{ ...part('p', 1), width: 60 }] } as never }));
+      await menu(await testI18n('en'));
+      await click('Download wall elevation');
+      await vi.waitFor(async () => { await act(async () => {}); expect(dialog()?.querySelector('select')).toBeTruthy(); }, { timeout: 10_000 });
+      expect(names('Wall').at(-1)).toBe('Partition 1, side B (has cabinets)');
+      await pick('Wall', 'A:p');
+      await pick('Format', 'pdf');
+      await download('Download PDF');
+      expect(alert()).toMatch(/^Partition 1, side A /);
+      expect(downloads).toEqual([]);
+    });
   });
   it('a proposal that arrives while the dialog is open: nothing is downloaded, and the reason is said', async () => {
     await open();
@@ -272,13 +319,11 @@ describe('the dialog', () => {
     expect(alert()).toBeNull();
     expect(downloads).toHaveLength(1);
   });
-  it('says that unsaved changes are drawn, and that interior walls are not', async () => {
+  it('says that unsaved changes are drawn', async () => {
     await open();
     expect(dialog()!.textContent).not.toContain('kaydedilmemiş');
-    expect(dialog()!.textContent).not.toContain('İç duvardaki');
-    act(() => useEditorStore.setState({ dirty: true, scene: { ...store().scene!, kitchenRuns: [{ id: 'r', kind: 'BASE', wall: { structureId: 's', side: 'A' } }] } as never }));
+    act(() => useEditorStore.setState({ dirty: true }));
     expect(dialog()!.textContent).toContain('Ekrandaki tasarım çizilir; kaydedilmemiş değişiklikler de paftadadır.');
-    expect(dialog()!.textContent).toContain('İç duvardaki dolapların açınımı henüz alınamıyor.');
   });
   it('does not download before the acknowledgement', async () => {
     window.localStorage.removeItem(PLAN_ACK_KEY);

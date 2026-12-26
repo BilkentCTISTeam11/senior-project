@@ -1,11 +1,11 @@
-import type { CapturedObject, KitchenRun, PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
+import type { CapturedObject, KitchenRun, PlacedItem, RoomDocument, RoomStructure, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { effectiveRoom } from '../effectiveRoom';
 import { deriveRuns } from '../runs/layout';
 import { CATALOG, lineDims, lineMember } from '../runs/parts.testkit';
 import { runParts } from '../runs/parts';
-import { item, rectRoom, roomOf, run, sceneOf } from '../runs/runs.testkit';
+import { faced, item, rectRoom, roomOf, run, sceneOf } from '../runs/runs.testkit';
 import type { ProductDims } from '../validation';
-import type { UnfoldingProduct, WallUnfoldingInput } from '../wallUnfolding';
+import type { UnfoldingProduct, UnfoldingWall, WallUnfoldingInput } from '../wallUnfolding';
 
 /**
  * PRO-V2-13 §9 (test-only): the test kitchen, an L kitchen of the standard line, and small rooms that each show one property. The walls of
@@ -45,6 +45,19 @@ const child = (id: string, productId: string, parentItemId: string, at: [number,
 export const opening = (id: string, wallIndex: number, type: 'DOOR' | 'WINDOW' | 'OPENING', offset: number, width: number, height: number, sillHeight = 0): RoomDocument['openings'][number] =>
   ({ id, wallIndex, type, offset, width, height, sillHeight, swing: 'NONE' });
 const wide = (width: number) => ({ size: { width } });
+
+/** An interior wall of 3 m from x = 1 to x = 4, 10 cm thick, with a door 190 to 270 cm from its start; from its start 40 60 75 cm on side A and 50 60 70 cm on side B. */
+export function partition(structure: Partial<RoomStructure> = {}, extra: Partial<RoomDocument> = {}): WallUnfoldingInput {
+  const face = (side: 'A' | 'B') => ({ wall: { structureId: 'part', side } });
+  const wall: RoomStructure = { id: 'part', kind: 'WALL', shape: 'RECT', x: 2.5, z: 2, width: 3, depth: 0.1, rotationY: 0, ...structure };
+  const room = rectRoom(5, 4, {
+    structures: [wall], structureOpenings: [{ id: 'door', structureId: 'part', type: 'DOOR', offset: 1.9, width: 0.8, height: 2.05, sillHeight: 0, swing: 'NONE' }], ...extra,
+  });
+  return unfoldingInput(room, faced(room, sceneOf([
+    lineMember('a1', 'a', 0, 'base', wide(0.4)), lineMember('a2', 'a', 0.4, 'drawer'), lineMember('a3', 'a', 1, 'base', wide(0.75)),
+    lineMember('b1', 'b', 0, 'base', wide(0.5)), lineMember('b2', 'b', 0.5, 'drawer'), lineMember('b3', 'b', 1.1, 'base', wide(0.7)),
+  ], [run('a', 'x', face('A')), run('b', 'x', face('B'))])));
+}
 
 /** Wall 0 is "wall 1" of the spec (3.60 m), wall 3 the second one (3.00 m); the corner between them is at the left of wall 0 and at the right of wall 3. */
 export function unfoldingKitchen(): WallUnfoldingInput {
@@ -142,5 +155,13 @@ export const SMALL_ROOMS = {
     { id: 'shelf', kind: 'JOINERY', wallId: 'w0', from: 4.5, to: 5.5, depth: 0.35, height: 0.5, baseY: 0.3, type: 'BOX' },
     { id: 'refused', kind: 'WALL_ZONE', wallId: 'w0', from: 0.6, to: 1, finish: { key: 'wall/white' } },
   ) }) }),
-} satisfies Record<string, () => { wall: number; input: WallUnfoldingInput }>;
+  /** The faces of an interior wall without symmetry; A looks to +z, so its left is x = 1, and the left of B is x = 4. */
+  faceA: () => ({ wall: { structureId: 'part', side: 'A' }, input: partition() }),
+  faceB: () => ({ wall: { structureId: 'part', side: 'B' }, input: partition() }),
+  /** Wall units on a wall that hangs 90 cm from the ceiling, 60 cm from its start, seen from behind it. */
+  hangingFace: () => {
+    const wall = { structureId: 'hang', side: 'B' as const }, room = rectRoom(5, 4, { ceilingHeight: 2.6, structures: [{ id: 'hang', kind: 'WALL', shape: 'RECT', x: 2.5, z: 2, width: 2, depth: 0.1, rotationY: 0, drop: 0.9 }] });
+    return { wall, input: unfoldingInput(room, faced(room, sceneOf([lineMember('u', 'h', 0, 'wall'), lineMember('v', 'h', 0.6, 'wall', wide(0.5))], [run('h', 'x', { kind: 'WALL', inset: 0.6, wall })]))) };
+  },
+} satisfies Record<string, () => { wall: UnfoldingWall; input: WallUnfoldingInput }>;
 export type SmallRoom = keyof typeof SMALL_ROOMS;

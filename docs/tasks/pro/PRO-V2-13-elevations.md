@@ -355,6 +355,8 @@ kinds of modules, so that a new one does not compile without an answer.
 - **What is the same:** the frame, "at the wall" (D3), covering, run pieces (D8), rows, levels, floor and ceiling along the face.
 - **What differs:** a run belongs to the face by structure **and** side (`run.wall.side`; the frame of the run has only the structure), where today it is only "not a wall of the room"; the faces count in "Başka duvarda" and "Odada duvardan uzak"; the wall itself is not drawn as a column in front of itself, and its own doors and windows (`structureOpenings`) are drawn and measured; there are no jogs, wall zones, light lines or curtains,
   since they are stored only for the walls of the room; the note on the room behind the wall is left out, because it is the same room; the first note reads "Bölmenin A yüzünün görünüşü. …". The length is that of the face, also where another wall stands against its end.
+- **A hanging wall** has its lower edge as a line where no cabinet hides it, the level "+1,70 bölme altı", and the note "Bölme tavandan sarkar; alt kenarının altı açıktır.", because the outline of the sheet still runs from the floor to the ceiling.
+- **"Dolap var"** means a run with at least one module, on a wall of the room as on a face.
 - **Names:** sheet "Duvar açınımı – Mutfak, Bölme 1, A yüzü"; files `mutfak-bolme-1-a-yuzu-acinim.dxf` and `…-acinim-pafta.pdf`.
 
 ### 13.5 Texts
