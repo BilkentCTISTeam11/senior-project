@@ -80,3 +80,33 @@ export function bringIn(view: View, size: SheetSize, outline: readonly Vec2[]): 
   const over = (value: number, side: number) => (value < MARGIN_PX ? MARGIN_PX - value : value > side - MARGIN_PX ? side - MARGIN_PX - value : 0);
   return panBy(view, size, over(x, size.w), over(y, size.h));
 }
+
+export interface Box { x: number; y: number; w: number; h: number }
+export interface LabelPlace { x: number; y: number; anchor: 'start' | 'middle' | 'end'; box: Box }
+/** Pixels of the 13 px semibold text of a length: about as wide as it is drawn, rather more than less. */
+const LETTER = 7.5;
+const LINE = 18;
+export const covers = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** Where the length of a wall stands (pixels): beside its middle, or beside another place `along` it (0 to 1), away from the stroke. `side` -1: across the wall. */
+export function labelAt(from: Vec2, to: Vec2, text: string, along = 0.5, side: 1 | -1 = 1): LabelPlace {
+  const long = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1;
+  const normal: Vec2 = [(-(to[1] - from[1]) / long) * side, ((to[0] - from[0]) / long) * side];
+  // Beside an upright wall the text begins where the wall ends, so that it does not lie on it.
+  const upright = Math.abs(normal[0]) > 0.5;
+  const x = from[0] + (to[0] - from[0]) * along + normal[0] * (upright ? 10 : 16);
+  const y = from[1] + (to[1] - from[1]) * along + normal[1] * 16;
+  const anchor = !upright ? 'middle' : normal[0] > 0 ? 'start' : 'end';
+  const w = text.length * LETTER;
+  return { x, y, anchor, box: { x: anchor === 'middle' ? x - w / 2 : anchor === 'end' ? x - w : x, y: y - LINE / 2, w, h: LINE } };
+}
+
+/** The same for the wall being placed: across the wall or further along it when a length that is already there would be covered. */
+export function freeLabelAt(from: Vec2, to: Vec2, text: string, taken: readonly Box[], size: SheetSize): LabelPlace {
+  const usual = labelAt(from, to, text);
+  const free = ({ box }: LabelPlace) => !taken.some((other) => covers(box, other));
+  const onSheet = ({ box }: LabelPlace) => box.x >= 0 && box.y >= 0 && box.x + box.w <= size.w && box.y + box.h <= size.h;
+  if (free(usual)) return usual;
+  const others = [0.5, 0.75, 0.25, 0.9, 0.1, 1, 0].flatMap((along) => [labelAt(from, to, text, along, -1), labelAt(from, to, text, along)]).filter(free);
+  return others.find(onSheet) ?? others[0] ?? usual;
+}

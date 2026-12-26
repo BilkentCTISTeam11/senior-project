@@ -385,3 +385,28 @@ test('a weak phone keeps up: 40 corners and a processor six times slower', async
   console.log(`frames ${frames.length}, middle ${middle.toFixed(1)} ms, slowest of 20 ${frames[Math.floor(frames.length * 0.95)]!.toFixed(1)} ms`);
   expect(middle).toBeLessThan(50);
 });
+
+test('in a narrow room the length of the wall being placed keeps off the length of the opposite wall', async ({ page, isMobile }) => {
+  const { at } = await draw(page);
+  const go = async (x: number, z: number, press: boolean) => {
+    const p = await at(x, z);
+    if (isMobile && press) return page.touchscreen.tap(p.x, p.y);
+    await page.mouse.move(p.x, p.y);
+    if (press) await page.mouse.click(p.x, p.y);
+  };
+  for (const [x, z] of [[3, 4], [8, 4], [8, 4.7]] as const) await go(x, z, true);
+  await expect(corners(page)).toHaveCount(3);
+  if (isMobile) {
+    // A finger only: the direction and the length are typed in the bar.
+    await page.getByRole('button', { name: 'Sola', exact: true }).tap();
+    await page.getByLabel('Uzunluk (mm)', { exact: true }).fill('5000');
+  } else await go(3, 4.7, false);
+  const live = page.getByTestId('live-length');
+  await expect(live).toBeVisible();
+  const mine = (await live.boundingBox())!;
+  for (const other of await lengths(page).all()) {
+    const box = (await other.boundingBox())!;
+    expect(mine.x < box.x + box.width && box.x < mine.x + mine.width && mine.y < box.y + box.height && box.y < mine.y + mine.height).toBe(false);
+  }
+  await shot(page, 'narrow-room-tr', false);
+});
