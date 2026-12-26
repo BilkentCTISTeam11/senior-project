@@ -1,4 +1,4 @@
-import { designLayerIssues, designOf, distancePointToSegment, effectiveRoom, frameGapOf, frameSlabOf, hasFrameEffect, lightLineRuns, pointInPolygon, resolveWall, SHADOW_GAP_PROFILE, SLOT_PROFILE, snapDesignZones } from '@keyif/scene-engine';
+import { designLayerIssues, designOf, distancePointToSegment, effectiveRoom, frameGapOf, frameProfileGeometry, frameSlabOf, hasFrameEffect, lightLineRuns, pointInPolygon, resolveWall, SHADOW_GAP_PROFILE, SLOT_PROFILE, snapDesignZones } from '@keyif/scene-engine';
 import { DESIGN_LIMITS, DesignZoneSchema, isDesignZoneOfKind, LIGHT_LINE_LIMITS, type DesignZone, type LightLine, type LightLineEdge, type RoomDocument, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
 import { commitLayer, newZoneId, zonesOf } from '../designZones/designZoneActions';
@@ -26,12 +26,14 @@ export interface AppliedFrame {
   /** The places a cove LED can sit at: the lip at the end, the gap between two steps. */
   hasLip: boolean;
   hasGap: boolean;
+  /** Whether the frame's steps fit the room: if not, neither place can hold a line. */
+  fits: boolean;
 }
 /** The ceiling frame the room shows: its own (`zoneId` absent), else the preset's that applies (only one frame can). */
 export function appliedFrame(room: RoomDocument, scene: SceneDocument): AppliedFrame | null {
   const frame = room.ceilingFrame ?? effectiveRoom(room, scene).ceilingFrame;
   if (!frame) return null;
-  const places = { hasLip: frameSlabOf(frame) !== null, hasGap: frameGapOf(frame) !== null };
+  const places = { hasLip: frameSlabOf(frame) !== null, hasGap: frameGapOf(frame) !== null, fits: frameProfileGeometry(room.floorPolygon, frame).ok };
   if (room.ceilingFrame) return places;
   const wanted = JSON.stringify(frame);
   const preset = scene.designZones?.find((z) => isDesignZoneOfKind(z, 'CEILING_PRESET') && z.frame !== undefined && JSON.stringify(z.frame) === wanted);

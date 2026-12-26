@@ -52,8 +52,8 @@ function CoveCard({ frame, lines, issueOf }: { frame: AppliedFrame | null; lines
     <div className={cardClass} data-testid="light-lines-cove">
       <p className="text-sm font-medium">{t('editor.lightLines.type.COVE')}</p>
       {frame && <p className="text-xs text-ink-500">{t(`editor.lightLines.frame.${frame.zoneId === undefined ? 'room' : 'preset'}`)}</p>}
-      <CovePlace place="LIP" frame={frame} own={lip} possible={frame?.hasLip ?? false} issueOf={issueOf} />
-      <CovePlace place="GAP" frame={frame} own={between} possible={frame?.hasGap ?? false} issueOf={issueOf} />
+      <CovePlace place="LIP" frame={frame} own={lip} inSteps={frame?.hasLip ?? false} issueOf={issueOf} />
+      <CovePlace place="GAP" frame={frame} own={between} inSteps={frame?.hasGap ?? false} issueOf={issueOf} />
       {orphans.map((line) => (
         <div key={line.id} className="mt-2" data-testid="light-lines-orphan">
           <p className="text-xs text-ink-700">{t('editor.lightLines.frame.missing')}</p>
@@ -73,11 +73,12 @@ const PLACES = {
 } as const;
 
 /** One place of the cove LED: its name and switch (only with a frame), what the frame needs when it has no such place, and why a stored line is dark. */
-function CovePlace({ place, frame, own, possible, issueOf }: { place: keyof typeof PLACES; frame: AppliedFrame | null; own: LightLine | undefined; possible: boolean; issueOf: (id: string) => LineNotice | null }) {
+function CovePlace({ place, frame, own, inSteps, issueOf }: { place: keyof typeof PLACES; frame: AppliedFrame | null; own: LightLine | undefined; inSteps: boolean; issueOf: (id: string) => LineNotice | null }) {
   const { t } = useTranslation();
   const [notice, setNotice] = useState<LineNotice | null>(null);
   const { gap, switchId, hintId, hint } = PLACES[place];
   const name = t(`editor.lightLines.place.${place}`);
+  const possible = inSteps && frame?.fits === true;
   return (
     <div className="mt-2">
       {frame && (
@@ -100,7 +101,7 @@ function CovePlace({ place, frame, own, possible, issueOf }: { place: keyof type
       )}
       {!possible && (
         <p className="mt-1.5 text-xs text-ink-700" data-testid={hintId}>
-          {t(hint)}
+          {t(inSteps ? 'editor.lightLines.coveNoRoom' : hint)}
         </p>
       )}
       <Refusal notice={notice ?? (own ? issueOf(own.id) : null)} />

@@ -5680,6 +5680,7 @@
       "LIGHT_LINE_HOST_MISSING": "Aydınlatma hattının bağlı olduğu duvar, çerçeve veya tavan ayarı artık yok; hat çizilmedi.",
       "LIGHT_COVE_NEEDS_LIP": "Kartonpiyer LED için tavan çerçevesinde dudak olmalı.",
       "LIGHT_COVE_NEEDS_LIP_gap": "Basamak arası LED için tavan çerçevesinde iki alçak basamağın arasında düz bir boşluk olmalı.",
+      "LIGHT_COVE_NEEDS_LIP_fit": "Tavan çerçevesinin basamakları bu odaya sığmıyor; Kartonpiyer LED çizilmez.",
       "LIGHT_COVE_DUPLICATE": "Tavan çerçevesinin aynı yerine yalnızca bir kartonpiyer LED eklenebilir.",
       "LIGHT_LINE_OVER_OPENING": "Aydınlatma hattı bir kapı ya da pencerenin üstünden geçiyor.",
       "LIGHT_LINE_UNDER_FRAME": "Tavan çerçevesinin kapladığı duvarda gölge boşluğu olmaz; kartonpiyer LED kullanın.",
@@ -8226,6 +8227,7 @@
       "remove": "Hattı kaldır",
       "coveNoLip": "Önce tavan çerçevesine dudak ekleyin",
       "coveNoGap": "Basamak arası için tavan çerçevesinin kesitinde iki alçak basamağın arasında düz bir boşluk bırakın: en az 3 cm geniş, iki basamaktan da en az 3 cm yüksek, ana tavandan en az 1 cm alçak, iki yanı dik (genişliği 0 olan adım).",
+      "coveNoRoom": "Tavan çerçevesinin basamakları bu odaya sığmıyor: genişliklerini azaltın.",
       "place": {
         "LIP": "Son dudak",
         "GAP": "Basamak arası"
