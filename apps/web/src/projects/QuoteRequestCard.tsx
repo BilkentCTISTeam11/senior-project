@@ -23,7 +23,7 @@ const NOTE_MAX = 1000;
  * set; the list below shows each vendor's request as sent or answered, with a link to the conversation.
  */
 export function QuoteRequestCard({ project }: { project: ProjectDetail }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const requests = useQuoteRequests(project.id);
   return (
     <Card className="p-4" data-testid="project-quote-requests">
@@ -40,7 +40,9 @@ export function QuoteRequestCard({ project }: { project: ProjectDetail }) {
           {requests.data.map((r) => (
             <section key={r.id} className="rounded-xl border border-ink-200 bg-white">
               <p className="border-b border-ink-200 px-3 py-2 text-xs text-ink-500">
-                {t('projects.quote.sentAt', { date: new Date(r.createdAt).toLocaleString() })}
+                {t('projects.quote.sentAt', {
+                  date: new Date(r.createdAt).toLocaleString(i18n.resolvedLanguage ?? i18n.language),
+                })}
               </p>
               <ul className="divide-y divide-ink-200">
                 {r.threads.map((th) => (

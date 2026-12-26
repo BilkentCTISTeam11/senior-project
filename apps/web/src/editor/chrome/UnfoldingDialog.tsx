@@ -60,7 +60,11 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
   const home = useHome(room?.homeId ?? undefined, true, { retry: homeRetry }).data;
   const stairs = useEditorHomeStairs();
   const roomName = room?.name ?? '';
-  const title = useTitleBlock({ enabled: pdf, project: home?.name ?? roomName, projectId: home?.project?.id ?? undefined });
+  const title = useTitleBlock({
+    enabled: pdf,
+    project: home?.project?.name ?? home?.name ?? roomName,
+    projectId: home?.project?.id ?? undefined,
+  });
   const { dialogRef, headingRef } = useDialogFocus(onClose);
   const nameOf = (w: (typeof walls)[number]) => (w.side ? t('editor.kitchen.pick.face', { n: w.number, side: w.side }) : t('editor.wallN', { n: w.number }));
 

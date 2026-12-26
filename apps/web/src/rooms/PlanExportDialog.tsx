@@ -35,7 +35,7 @@ interface Props {
   loadFurniture?: () => Promise<PlanFurnitureInput>;
   /** PRO-V2-11: the rooms of the ceiling plan, fetched fresh on each download; without it (`VITE_CEILING_PLAN` off) there is no such sheet. */
   loadCeiling?: () => Promise<CeilingPlanRooms>;
-  /** PRO-V1-4: the title block's "Proje" prefill (the design set's name); the home's name when absent. */
+  /** PRO-V1-4: the title block's "Proje" prefill (the design set's name); falls back to the linked client project's name, then the home's name. */
   projectName?: string;
 }
 
@@ -74,7 +74,11 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
   const sheet: SheetKind = chooseKind ? kind : kinds[0]!;
   // Without the ceiling plan the dialog keeps the title it opened with.
   const texts = SHEET_TEXT[loadCeiling ? sheet : kinds[0]!];
-  const title = useTitleBlock({ enabled: pdf, project: projectName ?? home.name, projectId: home.project?.id ?? undefined });
+  const title = useTitleBlock({
+    enabled: pdf,
+    project: projectName ?? home.project?.name ?? home.name,
+    projectId: home.project?.id ?? undefined,
+  });
   const { dialogRef, headingRef } = useDialogFocus(onClose);
   const effectiveZero = zeroLevelId ?? defaultZeroLevel(home) ?? '';
 

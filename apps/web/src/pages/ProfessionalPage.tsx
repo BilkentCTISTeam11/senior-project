@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, Navigate } from 'react-router';
 import { isApiError } from '../api/client';
 import { useMe } from '../auth/auth.api';
-import { usePrincipal } from '../auth/auth.store';
+import { usePrincipal, useRestoringSession } from '../auth/auth.store';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
@@ -80,7 +80,8 @@ function errorText(t: (key: string) => string, error: unknown): string | null {
 export function ProfessionalPage() {
   const { t } = useTranslation();
   const principal = usePrincipal();
-  const profile = useOwnProfessional();
+  const restoring = useRestoringSession();
+  const profile = useOwnProfessional(principal?.role === 'END_USER');
   const withdraw = useWithdrawProfessional();
   const upload = useUploadProfessionalDocument();
   const remove = useRemoveProfessionalDocument();
@@ -94,6 +95,9 @@ export function ProfessionalPage() {
   // Smoke B3: an unverified e-mail cannot apply (the API refuses with EMAIL_NOT_VERIFIED). Unknown while /users/me loads.
   const emailBlocked = me.data?.emailVerified === false;
 
+  if (!principal && restoring) {
+    return <p role="status" className="p-6 text-sm text-ink-500">{t('common.loading')}</p>;
+  }
   if (!principal)
     return <Navigate to="/login" replace state={{ returnTo: '/profile/professional' }} />;
   if (principal.role !== 'END_USER') return <Navigate to="/profile" replace />;

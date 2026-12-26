@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { planName } from '../lib/localNames';
 import { Link, useNavigate } from 'react-router';
 import { useLogout, useMe } from '../auth/auth.api';
-import { usePrincipal } from '../auth/auth.store';
+import { usePrincipal, useRestoringSession } from '../auth/auth.store';
 import { ResendVerificationNotice } from '../auth/ResendVerificationNotice';
 import { RenodaLogo } from '../components/brand/RenodaLogo';
 import { Button } from '../components/ui/Button';
@@ -18,10 +18,14 @@ import { VerifiedProfessionalBadge } from '../professional/VerifiedProfessionalB
 export function ProfilePage() {
   const { t } = useTranslation();
   const principal = usePrincipal();
+  const restoring = useRestoringSession();
   const me = useMe();
   const logout = useLogout();
   const navigate = useNavigate();
 
+  if (!principal && restoring) {
+    return <p role="status" className="p-6 text-sm text-ink-500">{t('common.loading')}</p>;
+  }
   if (!principal) {
     return (
       <div className="mx-auto mt-4 w-full max-w-[440px] rounded-[20px] bg-white p-5 ring-1 ring-ink-200 md:mt-16 md:p-8">

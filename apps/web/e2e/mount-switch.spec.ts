@@ -258,7 +258,7 @@ test('a mountable TV switches to the wall and back, saves both ways, and the chi
 
     // The chip: with it on, the TV is listed and the floor-only bookcase is not.
     await page.getByRole('button', { name: /Ürün ekle/ }).click();
-    const chip = catalog.getByRole('button', { name: 'Montelenebilir' });
+    const chip = catalog.getByRole('button', { name: 'Montajlanabilir' });
     const filtered = page.waitForRequest((request) =>
       /\/api\/v1\/products\?.*mountable=true/.test(request.url()),
     );

@@ -4077,7 +4077,7 @@
       "saving": "Takım olarak {{amount}} daha uygun (%{{percent}})",
       "savingNoPercent": "Takım olarak {{amount}} daha uygun"
     },
-    "mountable": "Montelenebilir",
+    "mountable": "Montajlanabilir",
     "breadcrumb": "Kategori yolu",
     "subcategory": "Alt kategori",
     "placedOf": "Tasarımda {{count}} / {{limit}} ürün",
@@ -4769,7 +4769,7 @@
     "lightAutomatic": "Otomatik",
     "lightPlacement": "Yerleşim",
     "lightLive": "Canlı",
-    "lightLiveHint": "Doğrudan ışık ve gölgeler yaklaşık gösterilir. Kesin profil dağılımını bake veya render ile kontrol edin.",
+    "lightLiveHint": "Doğrudan ışık ve gölgeler yaklaşık gösterilir. Kesin profil dağılımını ışık pişirme veya render ile kontrol edin.",
     "lightPlacementHint": "Ürün yerleştirmek için sabit ortam ışığı kullanılır.",
     "lightBakedHint": "Güncel ışık haritası bağlı. Canlı armatürler kapalı.",
     "lightWaitingHint": "Önceki ışık haritası ayrılıyor.",
@@ -5172,7 +5172,7 @@
     "modes": {
       "orbit": "3D",
       "topDown": "2D üstten",
-      "dollhouse": "Bebek evi",
+      "dollhouse": "Maket görünümü",
       "top3d": "3D üstten",
       "elevation": "Duvar görünümü"
     },
@@ -5253,7 +5253,7 @@
       "readOnly": "Salt okunur tasarımda kamera kaydedilemez.",
       "aiLocked": "AI önerisi sürerken kamera kaydedilemez.",
       "locked": "Bu tasarımda şu an kamera değiştirilemez.",
-      "unavailableView": "Yalnızca 3D, 3D üstten, bebek evi ve duvar görünümü kaydedilir.",
+      "unavailableView": "Yalnızca 3D, 3D üstten, maket ve duvar görünümü kaydedilir.",
       "unavailableInspect": "Ürün incelemesinden çıkınca kaydedebilirsin.",
       "busy": "Kamera hareket ederken kaydedilemez; durunca tekrar dene.",
       "disabled": "Kamera kaydetme bu ortamda kapalı.",
@@ -12827,7 +12827,7 @@
   },
   "homeDesigns": {
     "title": "Tasarımlar",
-    "intro": "Evin odalarını birlikte tasarlamak için adlı bir set oluştur: her odanın tasarımı sette durur, kat ya da bütün ev için toplam maliyeti görürsün.",
+    "intro": "Evin odalarını birlikte tasarlamak için isimli bir tasarım seti oluştur: her odanın tasarımı sette durur, kat ya da bütün ev için toplam maliyeti görürsün.",
     "empty": "Bu evde henüz ev tasarımı yok.",
     "new": "Yeni ev tasarımı",
     "name": "Tasarım adı",
@@ -13533,6 +13533,7 @@
     },
     "empty": "Henüz proje yok",
     "emptyBody": "Pro plana geçtikten sonra her müşterin için bir proje açabilirsin.",
+    "emptyBodyPro": "İlk müşteri projeni açmak için yukarıdaki Yeni proje butonunu kullan.",
     "emptyFiltered": "Bu durumda proje yok",
     "homeCount_one": "{{count}} ev",
     "homeCount_other": "{{count}} ev",

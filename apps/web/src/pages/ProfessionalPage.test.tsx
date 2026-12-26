@@ -19,6 +19,7 @@ vi.mock('../api/client', () => ({
 }));
 vi.mock('../auth/auth.store', () => ({
   usePrincipal: mocks.usePrincipal,
+  useRestoringSession: () => false,
   useAuthStore: () => true,
 }));
 

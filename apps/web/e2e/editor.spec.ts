@@ -122,7 +122,7 @@ test.describe('3D design editor', () => {
       'Odada gez',
       '3D',
       '3D üstten',
-      'Bebek evi',
+      'Maket görünümü',
       'Duvar görünümü',
       '2D üstten',
       'Plan',
@@ -139,7 +139,7 @@ test.describe('3D design editor', () => {
       await page.getByRole('menuitemradio', { name, exact: true }).click();
     };
     await pickView('2D üstten');
-    for (const name of ['Bebek evi', '3D üstten', 'Duvar görünümü']) {
+    for (const name of ['Maket görünümü', '3D üstten', 'Duvar görünümü']) {
       await pickView(name);
       if (name === '3D üstten') {
         await cameraButton.click();

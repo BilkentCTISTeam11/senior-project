@@ -1,5 +1,5 @@
 import { Check } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import { isApiError } from '../../api/client';
@@ -14,9 +14,17 @@ export function VerifyEmailPage() {
   const [params] = useSearchParams();
   const token = params.get('token') ?? '';
   const verify = useVerifyEmail();
+  const attempted = useRef<string | null>(null);
 
   useEffect(() => {
-    if (token) verify.mutate(token);
+    if (!token) {
+      attempted.current = null;
+      verify.reset();
+      return;
+    }
+    if (attempted.current === token) return;
+    attempted.current = token;
+    verify.mutate(token);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
@@ -26,7 +34,7 @@ export function VerifyEmailPage() {
         {verify.isPending ? t('verify.verifying') : t('verify.title')}
       </h1>
       {verify.isPending && <p className="text-sm text-ink-500">{t('common.loading')}</p>}
-      {verify.isSuccess && (
+      {Boolean(token) && verify.isSuccess && (
         <p
           role="status"
           className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1.5 text-sm font-medium text-emerald-600"
@@ -34,9 +42,9 @@ export function VerifyEmailPage() {
           <Check className="size-4" aria-hidden /> {t('verify.success')}
         </p>
       )}
-      {(verify.isError || !token) && (
+      {((Boolean(token) && verify.isError) || !token) && (
         <Alert tone="danger">
-          {isApiError(verify.error) ? toErrorText(t, verify.error) : t('verify.invalid')}
+          {Boolean(token) && isApiError(verify.error) ? toErrorText(t, verify.error) : t('verify.invalid')}
         </Alert>
       )}
       <p>

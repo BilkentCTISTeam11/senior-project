@@ -272,7 +272,7 @@ test('night colors the exterior and follows undo, redo, and reload', async ({ pa
     await page.getByRole('button', { name: 'Kamera', exact: true }).click();
     await page.getByRole('menuitemradio', { name, exact: true }).click();
   };
-  for (const name of ['Bebek evi', '3D üstten']) {
+  for (const name of ['Maket görünümü', '3D üstten']) {
     await pickView(name);
     await expect.poll(() => canvasColor(page, canvas)).toEqual(nightColor);
   }

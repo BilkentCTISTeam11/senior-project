@@ -67,7 +67,7 @@ export function KitchenEstimateChip({ family = 'kitchen', placement = 'floating'
       title={family === 'storage' ? t('editor.storage.estimate.label') : undefined}
       aria-label={sr}
       className={cn(
-        'pointer-events-auto flex min-h-11 flex-wrap items-center gap-x-1.5 rounded-full bg-ink-50 px-3.5 py-1 text-xs font-semibold',
+        'pointer-events-auto flex min-h-11 flex-wrap items-center gap-x-1.5 rounded-full bg-ink-50 px-3.5 py-1 text-xs font-semibold md:h-12 md:shrink-0 md:flex-col md:flex-nowrap md:items-start md:justify-center md:whitespace-nowrap md:leading-tight',
         // 09m4: below md the pill sits under the total, where the tool rail starts at the right edge; the storage pill keeps left of it.
         family === 'storage' && 'max-md:mr-14',
         FLOAT_SHADOW,
@@ -79,7 +79,7 @@ export function KitchenEstimateChip({ family = 'kitchen', placement = 'floating'
           : text('chip', { low: formatPrice(range.low), high })}
       </span>
       {!short && (
-        <span aria-hidden="true" className="font-normal text-ink-700">
+        <span aria-hidden="true" className="font-normal text-ink-700 md:text-[11px]">
           {t('editor.kitchen.estimate.vat')}
         </span>
       )}
