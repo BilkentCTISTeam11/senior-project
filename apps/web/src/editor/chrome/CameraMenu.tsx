@@ -6,10 +6,9 @@ import { cn } from '../../lib/cn';
 import { type CameraMode, type NoticeParams, presentationBlockReason, useEditorStore } from '../editor.store';
 import { cameraLensEnabled } from '../cameraLens';
 import { isSavedCameraMode, nextCameraName } from '../savedCameraSource';
-import { unfoldingBlockReason, wallUnfoldingEnabled } from '../unfolding';
 import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
 import { Fab } from './Fab';
-import { UnfoldingDialog } from './UnfoldingDialog';
+import { UnfoldingHost, UnfoldingItem } from './UnfoldingEntry';
 import { useRenderUi } from '../render/renderUi.store';
 
 /** Every camera view, in the order the menu lists them. */
@@ -36,7 +35,7 @@ export function CameraMenu() {
   return (
     <>
       <ViewMenu onUnfolding={() => setUnfolding(true)} />
-      {unfolding && <UnfoldingDialog onClose={() => setUnfolding(false)} />}
+      {import.meta.env.VITE_WALL_UNFOLDING === '1' && unfolding && <UnfoldingHost onClose={() => setUnfolding(false)} />}
     </>
   );
 }
@@ -81,12 +80,15 @@ function ViewMenu({ onUnfolding }: { onUnfolding: () => void }) {
             </MenuItem>
           ))}
           <LensItem close={close} />
-          <UnfoldingItem
-            onOpen={() => {
-              onUnfolding();
-              close();
-            }}
-          />
+          {/* PRO-V2-13: "Duvar açınımını indir" (flag VITE_WALL_UNFOLDING). The literal flag keeps the drawing out of a build without it. */}
+          {import.meta.env.VITE_WALL_UNFOLDING === '1' && (
+            <UnfoldingItem
+              onOpen={() => {
+                onUnfolding();
+                close();
+              }}
+            />
+          )}
           {/* LV-8i: Render (flag VITE_RENDER); refused with a plain text unless the camera is inside the room. */}
           {import.meta.env.VITE_RENDER === 'true' && (
             <MenuItem
@@ -120,27 +122,6 @@ function LensItem({ close }: { close: () => void }) {
     >
       {t('editor.lens.open')}
     </MenuItem>
-  );
-}
-
-/** PRO-V2-13: "Duvar açınımını indir" (build flag VITE_WALL_UNFOLDING), disabled with the reason during an AI phase or a draft. Not for a viewer or in the walkthrough. */
-function UnfoldingItem({ onOpen }: { onOpen: () => void }) {
-  const { t } = useTranslation();
-  const reasonId = useId();
-  const available = useEditorStore((s) => !s.readOnly && s.room !== null && s.cameraMode !== 'WALKTHROUGH');
-  const blocked = useEditorStore(unfoldingBlockReason);
-  if (!wallUnfoldingEnabled() || !available) return null;
-  return (
-    <>
-      <MenuItem disabled={blocked !== null} describedBy={blocked ? reasonId : undefined} onClick={onOpen}>
-        {t('editor.unfolding.open')}
-      </MenuItem>
-      {blocked && (
-        <p id={reasonId} className="px-3 pb-1 text-xs text-ink-600">
-          {t(blocked)}
-        </p>
-      )}
-    </>
   );
 }
 

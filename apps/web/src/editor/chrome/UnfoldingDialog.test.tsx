@@ -11,8 +11,9 @@ import { wallUnfolding, type PlanSheet } from '@keyif/scene-engine';
 import { PLAN_ACK_KEY, resetPlanExportAck } from '../../rooms/planExport';
 import { testI18n } from '../../test-i18n';
 import { useEditorStore } from '../editor.store';
+import { cancelOpeningMove, useOpeningMove } from '../openingMove';
 import { counter, hostItem, loadScene, sceneOf } from '../recessTestKit';
-import { unfoldingBlockReason, unfoldingInputOf, wallUnfoldingEnabled } from '../unfolding';
+import { unfoldingInputOf } from '../unfolding';
 import { CameraMenu } from './CameraMenu';
 
 /** PRO-V2-13 §7: "Duvar açınımını indir" in the "Kamera" menu and its dialog. */
@@ -67,13 +68,14 @@ const pick = (label: string, value: string) => act(async () => {
   select(label).dispatchEvent(new Event('change', { bubbles: true }));
 });
 const text = (b: Blob) => new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.readAsText(b); });
-const open = async () => { await menu(); await click('Duvar açınımını indir'); };
+/** The dialog is a chunk of its own: it is there a little after the click. */
+const open = async () => { await menu(); await click('Duvar açınımını indir'); await vi.waitFor(async () => { await act(async () => {}); expect(dialog()?.querySelector('select')).toBeTruthy(); }, { timeout: 10_000 }); };
 
 describe('the entry in the camera menu', () => {
-  it('the flag is on with "1" only', () => {
-    expect(['', '0', 'true', '1'].map((v) => wallUnfoldingEnabled(v))).toEqual([false, false, false, true]);
-    vi.unstubAllEnvs();
-    expect(wallUnfoldingEnabled()).toBe(false);
+  it.each([['', false], ['0', false], ['true', false], ['1', true]])('the flag %j: %s', async (flag, there) => {
+    vi.stubEnv('VITE_WALL_UNFOLDING', flag);
+    await menu();
+    expect(button('Duvar açınımını indir') !== undefined).toBe(there);
   });
   it('is absent without the flag, for a viewer and in the walkthrough', async () => {
     await menu();
@@ -86,18 +88,21 @@ describe('the entry in the camera menu', () => {
     act(() => useEditorStore.setState({ cameraMode: 'ORBIT' }));
     expect(button('Duvar açınımını indir')).toBeUndefined();
   });
-  it('is disabled with its reason during a proposal and with an open draft', async () => {
+  it('is disabled with its reason while the screen shows a proposal or something unfinished', async () => {
     await menu();
     const reason = () => document.getElementById(button('Duvar açınımını indir')!.getAttribute('aria-describedby') ?? '')?.textContent;
-    act(() => useEditorStore.setState({ aiPhase: 'review' }));
-    expect(button('Duvar açınımını indir')!.disabled).toBe(true);
-    expect(reason()).toBe('Önce yapay zekâ önerisini kabul et ya da kapat.');
-    act(() => useEditorStore.setState({ aiPhase: 'idle' }));
-    expect(button('Duvar açınımını indir')!.disabled).toBe(false);
-    const idle = { aiPhase: 'idle' as const, kitchenDraft: null, storageDraft: null };
-    expect(unfoldingBlockReason(idle)).toBeNull();
-    expect(unfoldingBlockReason({ ...idle, kitchenDraft: {} as never })).toBe('editor.unfolding.draftOpen');
-    expect(unfoldingBlockReason({ ...idle, storageDraft: {} as never })).toBe('editor.unfolding.draftOpen');
+    const proposal = 'Önce açık öneriyi kabul et ya da kapat.', unfinished = 'Önce yarım kalan değişikliği bitir ya da kapat (kapı, pencere, kolon, dolap ya da oda).';
+    const during = (change: () => void, undo: () => void) => { act(change); const said = [button('Duvar açınımını indir')!.disabled, reason()]; act(undo); expect([button('Duvar açınımını indir')!.disabled, reason()]).toEqual([false, undefined]); return said; };
+    const patch = (value: Record<string, unknown>, idle: Record<string, unknown>) => during(() => useEditorStore.setState(value as never), () => useEditorStore.setState(idle as never));
+    expect(patch({ aiPhase: 'review' }, { aiPhase: 'idle' })).toEqual([true, proposal]);
+    // A layout alternative is shown without an AI phase.
+    expect(patch({ aiPreview: store().scene }, { aiPreview: null })).toEqual([true, proposal]);
+    expect(patch({ kitchenDraft: {} }, { kitchenDraft: null })).toEqual([true, unfinished]);
+    expect(patch({ structureDrafts: [] }, { structureDrafts: null })).toEqual([true, unfinished]);
+    // A new door that is not confirmed is in the room already, and nothing counts as unsaved.
+    expect(during(() => void store().addOpeningDraft(0, 'DOOR'), () => store().cancelOpeningDraft())).toEqual([true, unfinished]);
+    // A saved door that was dragged: the save has not answered yet.
+    expect(during(() => useOpeningMove.setState({ live: { id: 'd', offset: 1, sillHeight: 0 } }), () => cancelOpeningMove())).toEqual([true, unfinished]);
   });
 });
 
@@ -152,7 +157,8 @@ describe('the dialog', () => {
     await pick('Kâğıt', 'A4');
     await download('PDF indir');
     expect(downloads).toEqual([]);
-    expect(alert()).toMatch(/^Duvar 2 .* 1\/100 ya da A3 seçin\.$/);
+    expect(alert()).toMatch(/^Duvar 2 .* A3 seçin\.$/);
+    expect(alert()).not.toContain('1/100');
     await pick('Ölçek', '100');
     expect(alert()).toBeNull();
   });
@@ -162,6 +168,27 @@ describe('the dialog', () => {
     await download('DXF indir');
     expect(downloads).toEqual([]);
     expect(alert()).toBe('Bu duvar çizilemedi. Hiçbir dosya indirilmedi.');
+  });
+  it('a wall that goes while the dialog is open: the last one is chosen, on the screen and in the file', async () => {
+    const room = store().room!;
+    act(() => useEditorStore.setState({ elevationWall: 4, room: { ...room, floorPolygon: [...room.floorPolygon, [-0.5, 1]] } }));
+    await open();
+    expect(select('Duvar').value).toBe('4');
+    act(() => useEditorStore.setState({ room }));
+    expect(select('Duvar').value).toBe('3');
+    await download('DXF indir');
+    expect(downloads).toEqual(['mutfak-duvar-4-acinim.dxf']);
+  });
+  it('a proposal that arrives while the dialog is open: nothing is downloaded, and the reason is said', async () => {
+    await open();
+    act(() => useEditorStore.setState({ aiPhase: 'review' }));
+    await download('DXF indir');
+    expect(downloads).toEqual([]);
+    expect(alert()).toBe('Önce açık öneriyi kabul et ya da kapat.');
+    act(() => useEditorStore.setState({ aiPhase: 'idle' }));
+    await download('DXF indir');
+    expect(downloads).toHaveLength(1);
+    expect(alert()).toBeNull();
   });
   it('says that unsaved changes are drawn, and that interior walls are not', async () => {
     await open();

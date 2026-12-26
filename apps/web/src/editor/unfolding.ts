@@ -7,13 +7,6 @@ import { dimsOf, selectEffectiveRoom, selectRunParts, type useEditorStore } from
 /** PRO-V2-13: the unfolding of one wall of the open design, made in the browser from what is on the screen. */
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 
-/** A web build flag (`.env.example`); empty = today's editor. */
-export const wallUnfoldingEnabled = (flag: string | undefined = import.meta.env.VITE_WALL_UNFOLDING as string | undefined): boolean => flag === '1';
-
-/** Why the export is refused now: what an open proposal or draft shows is not in the scene. */
-export const unfoldingBlockReason = (s: Pick<EditorState, 'aiPhase' | 'kitchenDraft' | 'storageDraft'>): string | null =>
-  s.aiPhase !== 'idle' ? 'editor.unfolding.aiOpen' : s.kitchenDraft !== null || s.storageDraft !== null ? 'editor.unfolding.draftOpen' : null;
-
 const listed = (size: number, fallback: number): number => (Number.isFinite(size) && size > 0 ? size : fallback);
 
 /** The listed size, as on the furniture plan; the engine applies a module's or a stretched product's own size on top. */

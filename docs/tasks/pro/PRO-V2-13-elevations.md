@@ -48,8 +48,9 @@ does not exist and is not added.
 - **D1. The sheet is made in the editor, from the open design.** The editor already holds everything: the room, the scene, the product sizes and the
   template catalogue, and `runPartsFor` (`apps/web/src/editor/runs.ts`) already derives the runs. So PR 1 needs **no API change, no migration and no new read**.
   From the home page it would need a new, much larger read with templates; that is worth it only when unfoldings of a whole home are wanted (Q3).
-- **What is on the screen is drawn,** saved or not, like the cost sheet; with unsaved changes (`dirty`) the dialog says so. The entry is disabled, with its reason, while an AI proposal is open, a drag is running, or a
-  kitchen or storage draft is open (`aiPhase`, `kitchenDraft`, `storageDraft`, as in `presentationBlockReason`): a draft is not in the scene.
+- **What is on the screen is drawn,** saved or not, like the cost sheet; with unsaved changes (`dirty`) the dialog says so. The entry is disabled, with its reason, while a proposal is shown (`aiPhase`, `aiPreview`), a drag is running,
+  or something is begun and not finished. A new door is in the room before it is confirmed, and a column being edited is still in the room at its old place, so the room alone does not tell. The states come from one place, `conflict/openWork.ts`, which the
+  check for a newer version already uses. Its test goes through every editor store: a new state that sounds like a draft must be listed there as blocking, or with the reason why it need not block.
 - **Two rules for `runPartsFor`.** Its answer is memoised by the runs and their members, so its `scene` can hold free products at an earlier place: only `layout` and `result` are taken from it, the items always from the store's scene. And
   `moduleCarcassPlan` always answers `inRun: false`: for a member of a run on this wall the flag is set from `result.inRun`, as `ConfiguredItemMesh.tsx` does, or plinth and worktop would be drawn by the module and by the run. Every other module keeps `false` (D8).
 - The engine function is pure: `wallUnfolding(input, wallIndex, options): PlanDrawing`. `input` holds the effective room, the scene, the sizes, the templates,
@@ -137,13 +138,13 @@ Not of this sheet, with the reason in the table and without a note: ceiling lamp
 - **Left:** the heights of base and wall units: plinth, front, worktop, space, wall unit, rest up to the ceiling. **Right:** the same for tall modules. Modules of other heights get one more column for each different set of heights, so **every module height is a
   dimension**, never only a level mark. On a raised floor the height of the platform is the first part of the chain.
 - Free products have no dimension; their size is in the legend.
-- **Text:** `length.ts` in cm, with one decimal only where the size has one (`1,8` for an end panel); v2-14 decides about mm for all sheets (Q1). The parts of a row may differ from the total by rounding, at most 0.05 cm per part; the total is measured, not added.
+- **Text:** `length.ts` in cm, with one decimal only where the size has one (`1,8` for an end panel); v2-14 decides about mm for all sheets (Q1). In mm at 1/100 a trial had crossing leaders and lines through texts, because the numbers are longer: **mm needs its own round** on the rows and the labels, not only another unit. The parts of a row may differ from the total by rounding, at most 0.05 cm per part; the total is measured, not added.
 - **D7. A width is never left out.** A text stays between the ends if its width and one text height fit there, a little more than in `roomDimensions`, so that two sizes side by side do not read like one number. "60" needs more than 60 cm at 1/100 and half of that at 1/50, so at 1/100 even a module of 60 cm does not fit. Such a text goes outside the row on a leader,
   moved apart with one text height between them, and no two leaders cross. This dimension is written as lines and one text, not as a `dimension` with an empty text, which would put an empty TEXT into the DXF.
 - **Levels:** `±0,00` is the room's finished floor, and the sheet says so: "Kotlar odanın bitmiş zemininden." Marks at the worktop, the underside and top of wall units, the top of a cornice, sill, lintel and the ceiling, with both ends
   where it is sloped. A raised floor has its own mark. Level marks are whole centimetres (`formatKot`); the exact number is in the chain.
 - **Numbers and legend:** products and modules are numbered by `furnitureNumbers` over this sheet and listed in the present furniture legend. It rounds sizes to whole centimetres, so an end panel is `2×…` there and `1,8` in the chain; a note says so. The numbers can differ from the furniture plan; a note says that too.
-  A number stands in its object. Without room there it stands beside it on the free wall, never on another object, and without room there in a row above everything else, on a leader.
+  A number stands in its object. Without room there it stands beside it on the free wall, never on another object, and without room there in a row above everything else, on a leader. If the texts over the wall reach past its end, the level marks move further out.
 - **Layers,** written only for this sheet: `A-ELEV--E-` (wall, openings, zones), `A-ELEVCASE-` (modules and run pieces), `A-ELEV--T-` (text); products on `I-FURN--E-` / `I-FURN--T-`, dimensions on
   `A-DIMS--T-`, levels on `A-LEVL--T-`. Every present DXF, SVG and sheet stays the same byte for byte (the goldens of v2-11 prove it).
 
@@ -156,7 +157,8 @@ Not of this sheet, with the reason in the table and without a note: ceiling lamp
   move out of that dialog into parts that both use; its behaviour does not change.
 - **1440×900:** the dialog is centred, as on the home page. **390 px:** the entry is a row of the menu, at least 44 px high, and the menu scrolls as today; the dialog fills the width and scrolls.
 - Only in the owner's editor: not in a shared view, not in the walkthrough.
-- **Flag `VITE_WALL_UNFOLDING`**, empty by default, in the same four places as `VITE_CEILING_PLAN`. Empty is today's editor exactly.
+- **Flag `VITE_WALL_UNFOLDING`**, empty by default, in the same four places as `VITE_CEILING_PLAN`. Empty is today's editor exactly: the dialog and the drawing behind it are a chunk of their own, loaded when the entry is chosen, and a build without the flag has neither.
+  If the chunk cannot be loaded, a small dialog says so and offers a second try. The focus goes into the dialog also when it arrives late.
 - **No Pro gate**, like the other sheets (v1-4 D12): the sheet holds only the owner's own data and is made in the browser, so there is no request that a server could refuse (Q6).
 - Files: `<room>-duvar-2-acinim.dxf` and `<room>-duvar-2-acinim-pafta.pdf`. Sheet name: "Duvar açınımı – Mutfak, Duvar 2". Text on the drawing is Turkish, as today.
 
@@ -167,16 +169,17 @@ Not of this sheet, with the reason in the table and without a note: ceiling lamp
 | `hint` | Seçilen duvar; kapı ve pencereler, dolap modülleri, ölçüler ve kotlar. | The chosen wall with its doors and windows, cabinet modules, dimensions and levels. |
 | `wall` | Duvar | Wall |
 | `unsaved` | Ekrandaki tasarım çizilir; kaydedilmemiş değişiklikler de paftadadır. | The design on the screen is drawn; unsaved changes are on the sheet too. |
-| `aiOpen` | Önce yapay zekâ önerisini kabul et ya da kapat. | Accept or close the AI proposal first. |
-| `draftOpen` | Önce açık mutfak ya da dolap taslağını bitir. | Finish the open kitchen or storage draft first. |
+| `aiOpen` | Önce açık öneriyi kabul et ya da kapat. | Accept or close the open proposal first. |
+| `draftOpen` | Önce yarım kalan değişikliği bitir ya da kapat (kapı, pencere, kolon, dolap ya da oda). | Finish or close the change you have begun first (door, window, column, cabinets or room). |
 | `interiorRun` | İç duvardaki dolapların açınımı henüz alınamıyor. | Elevations of cabinets on interior walls are not available yet. |
 | `formatDxf` | DXF (CAD çizimi) | DXF (CAD drawing) |
 | `formatPdf` | PDF pafta (ölçekli) | PDF sheet (to scale) |
 | `doesNotFit` | {{wall}} bu kâğıda bu ölçekte sığmıyor ({{needW}} × {{needH}} mm gerekli, {{haveW}} × {{haveH}} mm var). | {{wall}} does not fit this paper at this scale ({{needW}} × {{needH}} mm needed, {{haveW}} × {{haveH}} mm available). |
 | `doesNotFitBlocks` | {{wall}} sığıyor ama lejant ve notlar bu kâğıda sığmıyor. | {{wall}} fits, but the legend and the notes do not fit on this paper. |
+| `loadFailed` | Bu ekran açılamadı. Bağlantını denetleyip tekrar dene; olmazsa tasarımı kaydet ve sayfayı yenile. | The dialog could not be opened. Check your connection and try again; if that does not help, save the design and reload the page. |
 | `failed` | Bu duvar çizilemedi. Hiçbir dosya indirilmedi. | This wall could not be drawn. Nothing was downloaded. |
 
-`homes.export.*` texts that speak of floors or a plan are not used here. Shared are the acknowledgement, paper, scale, title block fields, print hint, what to try when a sheet does not fit, and the two download buttons.
+`homes.export.*` texts that speak of floors or a plan are not used here. Shared are the acknowledgement, paper, scale, title block fields, print hint, what to try when a sheet does not fit (on A4 this dialog always names A3: 1/100 seldom helps there), and the two download buttons.
 
 **Personal data:** nothing beyond the other sheets: the title block fields, prefilled as there and editable, and the room's name. Names, sellers and sizes of products are in the legend. No price, link, photo, e-mail, address or id. Nothing is sent or stored.
 
@@ -230,7 +233,7 @@ base modules of the standard line are 0.86 m high with the worktop.
 ## 10. Files, limits and later work
 
 **Engine:** `wallUnfolding.ts` (frame, choice, rectangles, covering), `planUnfoldingChains.ts` (rows of dimensions), `planUnfolding.ts` (drawing, labels, levels, notes), `planUnfoldingLeftOut.ts` (D5). `planSheet.ts` and `planDxf.ts` are unchanged in PR 1.
-**Web:** `UnfoldingDialog.tsx`, the shared title block parts, one row in `SHEETS`, `CameraMenu.tsx` (the entry and the dialog), locales, the flag.
+**Web:** `UnfoldingDialog.tsx`, `UnfoldingEntry.tsx` (the entry, and what loads the dialog), `unfoldingGate.ts` (why it is disabled, without the drawing), the shared title block parts, one row in `SHEETS`, `CameraMenu.tsx` (the entry and the dialog), locales, the flag.
 **Not touched:** schema, API, `EditorShell.tsx`, `Viewport.tsx`, `WallStrip.tsx`, `CameraRig.tsx`, the presentation snapshot.
 
 **Limits of PR 1:** one wall on a sheet; no wall faces of interior walls (the dialog says so if a run stands on one); no opening marks on fronts; no finish names; boxes instead of contours; covering of turned products follows their box; at 1/50 the 3 mm gap between two doors is one line.
@@ -246,7 +249,7 @@ At 1/100 a kitchen is crowded: 1/50 is the present scale for it.
 
 | #  | Question | Recommendation |
 | -- | -------- | -------------- |
-| Q1 | Dimensions in cm or mm? Joiners work in mm. | Together with v2-14 Q4, the same for all sheets. Until then cm, with one decimal where needed. |
+| Q1 | Dimensions in cm or mm? Joiners work in mm. | Together with v2-14 Q4, the same for all sheets. Until then cm, with one decimal where needed. mm is its own round of work here (§6). |
 | Q2 | A scale of 1/20 for unfoldings? | Yes, as PR 2: a 3.60 m wall is 18 cm wide on paper and fronts are readable. Only for this sheet. |
 | Q3 | Only from the editor, or also from the home page for all rooms? | Only the editor now. |
 | Q4 | "At the wall" up to 10 cm? | Yes; it covers sofas and beds that do not touch the wall. |

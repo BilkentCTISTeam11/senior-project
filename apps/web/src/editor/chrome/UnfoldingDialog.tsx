@@ -11,6 +11,7 @@ import { fitSuggestion, painted, SheetFields, useDialogFocus, useTitleBlock } fr
 import { useRoom } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { unfoldingDxf, unfoldingInputOf, unfoldingSheet } from '../unfolding';
+import { unfoldingBlockReason } from '../unfoldingGate';
 import { useEditorHomeStairs } from '../useEditorHomeStairs';
 
 const SELECT = 'h-12 w-full rounded-xl border border-ink-200 bg-white px-3';
@@ -23,12 +24,14 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
   const walls = useEditorStore((s) => s.room?.floorPolygon.length ?? 0);
   const dirty = useEditorStore((s) => s.dirty);
   const interiorRun = useEditorStore((s) => s.scene?.kitchenRuns?.some((r) => 'structureId' in r.wall) ?? false);
-  const [wall, setWall] = useState(() => Math.max(0, Math.min(useEditorStore.getState().elevationWall, walls - 1)));
+  const [chosen, setWall] = useState(() => useEditorStore.getState().elevationWall);
+  // The room can lose a wall while the dialog is open.
+  const wall = Math.max(0, Math.min(chosen, walls - 1));
   const [format, setFormat] = useState<'dxf' | 'pdf'>('dxf');
   const [paper, setPaper] = useState<SheetPaper>('A3');
   const [scale, setScale] = useState<SheetScale>(50);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [notFit, setNotFit] = useState<Refusal | null>(null);
   const pdf = format === 'pdf';
   const room = useRoom(useEditorStore((s) => s.roomId) ?? undefined).data;
@@ -40,16 +43,19 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
   const wallName = t('editor.wallN', { n: wall + 1 });
 
   /** Another choice: what was said about the last one no longer holds. */
-  const choose = (change: () => void) => { change(); setNotFit(null); setFailed(false); };
+  const choose = (change: () => void) => { change(); setNotFit(null); setError(null); };
   const download = async () => {
     setNotFit(null);
-    setFailed(false);
+    setError(null);
     setBusy(true);
     try {
       // Many narrow parts can take seconds, and the page stands still meanwhile: first show that it is busy.
       await painted();
+      // A proposal asked for earlier can come while the dialog is open.
+      const blocked = unfoldingBlockReason();
+      if (blocked) { setError(blocked); return; }
       const input = unfoldingInputOf(useEditorStore.getState(), roomName, stairs);
-      if (!input) { setFailed(true); return; }
+      if (!input) { setError('editor.unfolding.failed'); return; }
       if (!pdf) {
         const file = unfoldingDxf(input, wall);
         downloadTextFile(file.name, file.content, 'application/dxf');
@@ -61,7 +67,7 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
       const { loadPlanFont, planSheetsToPdf } = await import('../../rooms/planPdf');
       downloadBytesFile(built.name, await planSheetsToPdf([built.sheet], await loadPlanFont(), { title: built.title, date }), 'application/pdf');
     } catch {
-      setFailed(true);
+      setError('editor.unfolding.failed');
     } finally {
       setBusy(false);
     }
@@ -107,10 +113,11 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
               needW: Math.ceil(notFit.need.w), needH: Math.ceil(notFit.need.h),
               haveW: Math.floor(notFit.have.w), haveH: Math.floor(notFit.have.h),
             })}{' '}
-            {t(`homes.export.${fitSuggestion(paper, scale)}`)}
+            {/* A smaller scale seldom helps on A4: the legend and the notes keep their size. */}
+            {t(`homes.export.${paper === 'A4' ? 'fitTryA3' : fitSuggestion(paper, scale)}`)}
           </Alert>
         )}
-        {failed && <Alert tone="danger" className="mt-3">{t('editor.unfolding.failed')}</Alert>}
+        {error && <Alert tone="danger" className="mt-3">{t(error)}</Alert>}
         <div className="mt-5 flex justify-end gap-2">
           <Button size="sm" variant="secondary" onClick={onClose}>{t('common.close')}</Button>
           <Button size="sm" loading={busy} disabled={!acknowledged} onClick={() => void download()}>{pdf ? t('homes.export.pdf') : t('homes.export.dxf')}</Button>
