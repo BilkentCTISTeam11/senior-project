@@ -1,6 +1,6 @@
 import type { RoomDocument, Vec2 } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
-import { opening, placed, SMALL_ROOMS, unfoldingInput, unfoldingKitchen, type SmallRoom } from './__fixtures__/unfoldingKitchen';
+import { opening, partition, placed, SMALL_ROOMS, unfoldingInput, unfoldingKitchen, type SmallRoom } from './__fixtures__/unfoldingKitchen';
 import { polygonsOverlapArea } from './geometry';
 import { formatLength } from './length';
 import { dimensionGeometry, planTextBox } from './planAnnotation';
@@ -11,7 +11,7 @@ import { PLAN_UNFOLDING_LAYER, wallUnfolding, type WallUnfoldingOptions } from '
 import { unfoldingChains, type UnfoldingChain } from './planUnfoldingChains';
 
 import { lineMember } from './runs/parts.testkit';
-import { rectRoom, roomOf, run, rng, sceneOf } from './runs/runs.testkit';
+import { faced, rectRoom, roomOf, run, rng, sceneOf } from './runs/runs.testkit';
 import { unfoldingView, type UnfoldingView, type UnfoldingWall, type WallUnfoldingInput } from './wallUnfolding';
 
 /** PRO-V2-13 §9. The numbers are written by hand from the sizes of the fixture, in cm, metres or millimetres as the sheet has them. */
@@ -374,6 +374,16 @@ describe('in every fixture', () => {
     // The outline of the unit is wider than the wall there, and its width stands in the row over the wall.
     expect(Math.min(...unfoldingView(input, 1).subjects.map((s) => s.u[0]))).toBeLessThan(-0.1);
     for (const wall of [0, 1]) for (const sheet of [false, true]) expect(JSON.stringify(wallUnfolding(input, wall, { sheet }).entities)).not.toContain('null');
+  });
+  it('the same at the right end: the mirrored corner, and a module that is longer than its face', () => {
+    const t = (144 * Math.PI) / 180, room = roomOf([[0, 4], [0, 0], [4, 0], [4 - 4 * Math.cos(t), 4 * Math.sin(t)]] as Vec2[]), wallRun = { kind: 'WALL' } as const;
+    const corner = unfoldingInput(room, sceneOf([lineMember('a', 'q', 0.9, 'wall'), lineMember('n', 'p', 0, 'wall')], [run('q', 'w1', { ...wallRun, fixedEnd: 'END' }), run('p', 'w2', wallRun)]));
+    const plain = partition(), face = { structureId: 'part', side: 'A' } as const;
+    const long = unfoldingInput(plain.room, faced(plain.room, sceneOf([lineMember('a', 'a', 2.6, 'wall', { size: { width: 0.8 } })], [run('a', 'x', { ...wallRun, wall: face })])));
+    for (const [input, wall, length] of [[corner, 1, 4], [long, face, 3]] as const) {
+      expect(Math.max(...unfoldingView(input, wall).subjects.map((s) => s.u[1]))).toBeGreaterThan(length + 0.1);
+      for (const sheet of [false, true]) expect(JSON.stringify(wallUnfolding(input, wall, { sheet }).entities)).not.toContain('null');
+    }
   });
   it('the same input gives the same drawing', () => {
     expect(wallUnfolding(unfoldingKitchen(), 0)).toEqual(wallUnfolding(unfoldingKitchen(), 0));

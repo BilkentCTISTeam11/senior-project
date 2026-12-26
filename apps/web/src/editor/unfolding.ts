@@ -53,14 +53,14 @@ export function unfoldingDxf(input: WallUnfoldingInput, wall: UnfoldingWall | Un
 /** The scales of this sheet, the largest first; 1/20 is only for a wall. */
 export const UNFOLDING_SCALES = [20, 50, 100] as const satisfies readonly UnfoldingSheetScale[];
 export type UnfoldingScale = UnfoldingSheetScale;
-/** `wall`: which wall of a group does not fit by itself. */
-type SheetRefusal = Extract<ReturnType<typeof planSheet>, { ok: false }> & { wall: UnfoldingWall };
+/** `wall`: which wall of a group does not fit on a page of its own; `alone`: in a file of its own, without the names and the notes of a group, it does. */
+type SheetRefusal = Extract<ReturnType<typeof planSheet>, { ok: false }> & { wall: UnfoldingWall; alone?: boolean };
 /** With `auto`, the first scale at which the wall fits on the paper; a refusal then has the sizes of the last one. A group can have several sheets (§14.4). */
 export function unfoldingSheet(input: WallUnfoldingInput, wall: UnfoldingWall | UnfoldingGroup, request: { paper: SheetPaper; scale: 'auto' | UnfoldingScale; title: TitleBlock; date: Date }): { ok: true; sheets: PlanSheet[]; scale: UnfoldingScale; name: string; title: string } | SheetRefusal {
   const { project, client, drawnBy, revision } = request.title, fields = { project: project.trim(), client: client.trim(), date: sheetDate(request.date), drawnBy: drawnBy.trim(), revision: revision.trim() };
   if (isGroup(wall)) {
     const name = GROUP_NAME[wall.group], pages = unfoldingPages(input, wall.walls, { name, paper: request.paper, scale: request.scale, fields });
-    return pages.ok ? { ...pages, name: unfoldingFileName(input.roomName, name, 'pdf') } : pages;
+    return pages.ok ? { ...pages, name: unfoldingFileName(input.roomName, name, 'pdf') } : { ...pages, alone: unfoldingSheet(input, pages.wall, request).ok };
   }
   const view = unfoldingView(input, wall), frame = PAPER[request.paper].w - PLAN_SHEET.frameLeft - PLAN_SHEET.frameMargin;
   const make = (scale: UnfoldingScale) => {

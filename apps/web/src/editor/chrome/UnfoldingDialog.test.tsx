@@ -292,7 +292,7 @@ describe('the dialog', () => {
     });
   });
   describe('several walls', () => {
-    const none = 'Bu ölçekte kapak açılışları gösterilmez. 1/20 seçersen duvarlar ayrı sayfalara bölünebilir; bir duvar tek başına sığmazsa dosya hazırlanmaz.';
+    const none = 'Bu ölçekte kapak açılışları gösterilmez. 1/20 seçersen duvarlar ayrı sayfalara bölünebilir; bir duvar kendi sayfasına sığmazsa dosya hazırlanmaz.';
     const run = (id: string, wallId: string) => ({ id, kind: 'BASE', wall: { wallId }, fixedEnd: 'START', inset: 0 });
     const names = () => [...select('Duvar').options].map((o) => o.textContent);
     const sheetsOf = (call = 0) => (state.pdf as ReturnType<typeof vi.fn>).mock.calls[call]![0] as PlanSheet[];
@@ -375,6 +375,38 @@ describe('the dialog', () => {
       expect(alert()).toMatch(/^Wall 2 does not fit this paper at this scale .* Choose 1\/50\.$/);
       expect([downloads, status()]).toEqual([[], '']);
     });
+    it('a wall that is refused only in the group: the dialog says that it may fit alone, and it does', async () => {
+      const refused = async (ceilingHeight: number) => {
+        act(() => useEditorStore.setState({ room: { ...store().room!, ceilingHeight } } as never));
+        await pick('Duvar', 'group:cabinets');
+        await download('PDF indir');
+        expect([downloads, status()]).toEqual([[], '']);
+        return alert();
+      };
+      kitchen();
+      await open();
+      await pick('Duvar', 'group:cabinets');
+      await pick('Biçim', 'pdf');
+      await pick('Ölçek', '20');
+      expect(await refused(4)).toMatch(/^Duvar 1 bu kâğıda bu ölçekte sığmıyor .* 1\/50 seçin\. Bu duvarı tek başına seçersen sığabilir\.$/);
+      // Too high for the paper by itself as well: then nothing is promised.
+      expect(await refused(4.6)).toMatch(/^Duvar 1 bu kâğıda bu ölçekte sığmıyor .* 1\/50 seçin\.$/);
+      await pick('Duvar', '0');
+      await download('PDF indir');
+      expect(alert()).toMatch(/^Duvar 1 bu kâğıda bu ölçekte sığmıyor .* 1\/50 seçin\.$/);
+      act(() => useEditorStore.setState({ room: { ...store().room!, ceilingHeight: 4 } } as never));
+      await download('PDF indir');
+      expect(downloads).toEqual(['mutfak-duvar-1-acinim-pafta.pdf']);
+    });
+    it('an automatic 1/20 says nothing about openings that are not shown', async () => {
+      kitchen();
+      act(() => useEditorStore.setState({ room: { ...store().room!, floorPolygon: [[0, 0], [1.6, 0], [1.6, 1.5], [0, 1.5]] } } as never));
+      await open();
+      await pick('Duvar', 'group:cabinets');
+      await pick('Biçim', 'pdf');
+      await download('PDF indir');
+      expect(status()).toBe('1 sayfa, 1/20 ölçekle hazırlandı.');
+    });
     it('walls that cannot be drawn: said of all of them', async () => {
       await open();
       await pick('Duvar', 'group:all');
@@ -394,6 +426,25 @@ describe('the dialog', () => {
     await download('DXF indir');
     expect(downloads).toHaveLength(1);
     expect(alert()).toBeNull();
+  });
+  it('whoever chooses something else while the PDF writer loads is not told that the earlier sheet failed', async () => {
+    const { font, pdf } = state;
+    try {
+      await open();
+      await pick('Biçim', 'pdf');
+      for (const at of ['font', 'pdf'] as const) {
+        let fail = (_: Error) => {}, asked = false;
+        const waiting = () => new Promise<never>((_, reject) => { asked = true; fail = reject; });
+        state.font = at === 'font' ? waiting : font;
+        state.pdf = at === 'pdf' ? waiting : pdf;
+        await click('PDF indir');
+        await vi.waitFor(async () => { await act(async () => {}); expect(asked).toBe(true); });
+        await pick('Kâğıt', at === 'font' ? 'A4' : 'A3');
+        await act(async () => fail(new TypeError('Failed to fetch')));
+        await vi.waitFor(async () => { await act(async () => {}); expect(button('PDF indir')!.disabled).toBe(false); });
+        expect([alert(), status(), downloads]).toEqual([null, '', []]);
+      }
+    } finally { state.font = font; state.pdf = pdf; }
   });
   it('a part of the PDF writer that does not load is not called a fault of the wall, and the next try works', async () => {
     const missing = 'Dosyayı hazırlayan bölüm yüklenemedi. Bağlantını denetleyip tekrar dene; olmazsa tasarımı kaydet ve sayfayı yenile.', font = state.font, pdf = state.pdf;

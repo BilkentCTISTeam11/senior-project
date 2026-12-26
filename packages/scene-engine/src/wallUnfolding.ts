@@ -328,7 +328,8 @@ export interface UnfoldingWallChoice { wall: UnfoldingWall; number: number; side
 export function unfoldingWalls(room: Pick<DesignRoom, 'floorPolygon' | 'walls' | 'structures'>, scene: SceneDocument): UnfoldingWallChoice[] {
   const filled = new Set(scene.items.map((i) => i.runId)), runs = (scene.kitchenRuns ?? []).filter((r) => filled.has(r.id)).map((r) => r.wall);
   return [
-    ...room.floorPolygon.map((_, wall): UnfoldingWallChoice => {
+    // Two corners at one place have no wall between them; the others keep their numbers.
+    ...wallsOf(ensureCounterClockwise(room.floorPolygon)).filter((w) => w.length > 0).map(({ index: wall }): UnfoldingWallChoice => {
       const id = room.walls?.[wall]?.id;
       return { wall, number: wall + 1, name: wallName(wall + 1), cabinets: id !== undefined && runs.some((r) => 'wallId' in r && r.wallId === id) };
     }),

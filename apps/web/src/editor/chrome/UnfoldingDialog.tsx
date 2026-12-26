@@ -91,11 +91,11 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
       const date = new Date(), built = unfoldingSheet(input, group ?? wall.wall, { paper, scale, title: title.values, date });
       if (!built.ok) { if (still()) setNotFit({ ...built, name: nameOf(walls.find((w) => keyOf(w.wall) === keyOf(built.wall))!) }); return; }
       const writer = await loadWriter(), font = await writer.loadPlanFont().catch(() => null);
-      if (!font) { setError('editor.unfolding.writerFailed'); return; }
+      if (!font) { if (still()) setError('editor.unfolding.writerFailed'); return; }
       downloadBytesFile(built.name, await writer.planSheetsToPdf(built.sheets, font, { title: built.title, date }), 'application/pdf');
       if (still()) setMade({ scale: built.scale, pages: built.sheets.length });
     } catch (error) {
-      setError(isLoadFailure(error) ? 'editor.unfolding.writerFailed' : failed);
+      if (still()) setError(isLoadFailure(error) ? 'editor.unfolding.writerFailed' : failed);
     } finally {
       setBusy(false);
     }
@@ -147,6 +147,7 @@ export function UnfoldingDialog({ onClose }: { onClose: () => void }) {
               haveW: Math.floor(notFit.have.w), haveH: Math.floor(notFit.have.h),
             })}{' '}
             {t(suggestion(paper, scale))}
+            {notFit.alone && ` ${t('editor.unfolding.mayFitAlone')}`}
           </Alert>
         )}
         {error && <Alert tone="danger" className="mt-3">{t(error)}</Alert>}

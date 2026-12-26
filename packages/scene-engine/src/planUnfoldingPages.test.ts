@@ -6,11 +6,12 @@ import type { PlanDrawing, PlanEntity, PlanPoint } from './planDrawing';
 import type { PlanSheet } from './planSheet';
 import { polygonsOverlapArea } from './geometry';
 import { PLAN_UNFOLDING_LAYER, pointsOf, wallUnfolding } from './planUnfolding';
+import { unfoldingChains } from './planUnfoldingChains';
 import { unfoldingOrder, unfoldingPages, wallUnfoldings, type UnfoldingPagesOptions } from './planUnfoldingPages';
 import { ensureCounterClockwise, wallsOf } from './polygon';
 import { lineMember } from './runs/parts.testkit';
 import { rectRoom, rng, roomOf, run, sceneOf } from './runs/runs.testkit';
-import { unfoldingWalls, type UnfoldingWall, type WallUnfoldingInput } from './wallUnfolding';
+import { unfoldingView, unfoldingWalls, type UnfoldingWall, type WallUnfoldingInput } from './wallUnfolding';
 
 /** PRO-V2-13 §14: several walls beside each other. */
 const face = (structureId: string, side: 'A' | 'B'): UnfoldingWall => ({ structureId, side });
@@ -56,6 +57,16 @@ describe('the order', () => {
   });
 });
 
+it('a wall of length 0 is not in the list, the others keep their numbers, and all of them can be drawn', () => {
+  for (const ring of [[[0, 0], [4, 0], [4, 0], [4, 3], [0, 3]], [[0, 3], [4, 3], [4, 0], [4, 0], [0, 0]]] as Vec2[][]) {
+    const input = unfoldingInput(roomOf(ring), free()), list = unfoldingWalls(input.room, input.scene), empty = wallsOf(ensureCounterClockwise(input.room.floorPolygon)).findIndex((w) => w.length === 0);
+    expect(list.map((w) => w.number)).toEqual([1, 2, 3, 4, 5].filter((n) => n !== empty + 1));
+    expect(list.every((w) => w.name === `Duvar ${w.number}` && w.wall === w.number - 1)).toBe(true);
+    expect(nameTexts(wallUnfoldings(input, allWalls(input), { name: 'x' }))).toHaveLength(4);
+    expect(pageNames(pagesOf(input, allWalls(input))).flat()).toHaveLength(4);
+  }
+});
+
 describe('one row', () => {
   const input = unfoldingKitchen(), drawing = wallUnfoldings(input, [0, 3], { name: 'dolaplı duvarlar' });
   it('has the walls on one floor line, the first at x = 0, at least 10 mm apart on paper', () => {
@@ -64,6 +75,21 @@ describe('one row', () => {
     expect([span(first.map((p) => p[0])), span(first.map((p) => p[1]))]).toEqual([[0, 3000], [-2600, 0]]);
     expect(span(second.map((p) => p[1]))).toEqual([-2600, 0]);
     expect(span(second.map((p) => p[0]))[1] - span(second.map((p) => p[0]))[0]).toBeCloseTo(3600, 6);
+  });
+  it('has the names at one height, under the lowest dimension of all its walls', () => {
+    const walls = [0, 1, 2, 3], below = walls.map((w) => unfoldingChains(unfoldingView(input, w)).below.length), all = wallUnfoldings(input, walls, { name: 'x' });
+    expect(new Set(below).size).toBeGreaterThan(1);
+    const names = nameTexts(all).map((t) => t.at[1]), lowest = Math.max(...all.entities.flatMap((e) => (e.kind === 'dimension' ? [e.a[1] + e.offset, e.b[1] + e.offset] : [])));
+    expect(names).toHaveLength(4);
+    expect(new Set(names).size).toBe(1);
+    expect(names[0]).toBeGreaterThan(lowest);
+    // The wall with one row of dimensions would have its name higher by itself.
+    expect(nameTexts(wallUnfoldings(input, [2], { name: 'x' }))[0]!.at[1]).toBeLessThan(names[0]!);
+    for (const sheet of pagesOf(input, walls, { scale: 20 }).sheets.concat(pagesOf(input, walls).sheets)) {
+      const at = namesOn(sheet).map((n) => Math.round(n.at[1] * 100));
+      expect(at.length).toBeGreaterThan(0);
+      expect(new Set(at).size).toBe(1);
+    }
   });
   it('is the two sheets of today, moved: every line of each wall is there again', () => {
     const single = (wall: UnfoldingWall) => wallUnfolding(input, wall).entities.filter((e) => e.kind === 'line' && (e.layer === PLAN_UNFOLDING_LAYER.module || e.layer === PLAN_UNFOLDING_LAYER.wall));

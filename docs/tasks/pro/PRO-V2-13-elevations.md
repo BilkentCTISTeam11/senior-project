@@ -456,6 +456,7 @@ So the choice is one page for everything at 1/50, without opening marks, or a pa
 - **"Sığan en büyük" for several walls:** 1/20 on one page, else 1/50 on one page, else 1/50 on several, else 1/100 on several. 1/100 is never taken only to save a page, because a kitchen is crowded at it.
 - **A scale chosen by hand** is kept, on as many pages as it needs. 1/20 is how to get opening marks for a whole kitchen.
 - **When one wall alone does not fit,** nothing is downloaded. The engine returns that wall and not its name, so that the dialog names it in its own language, with today's advice.
+  A page of a group has the names and more notes, so a wall can be refused there and still fit in a file of its own. The dialog tries that and adds `mayFitAlone` only when it does.
 - "Pafta no" is `1/2`, `2/2`. The number of pages is known only after packing, so the title blocks are made last; their size does not depend on it.
 
 ### 14.5 Numbers, legend and notes
@@ -493,8 +494,9 @@ A name that does not fit its cell is clipped as today; the names under the walls
 | `cabinetWalls` | Dolaplı duvarlar ({{n}}) | Walls with cabinets ({{n}}) |
 | `everyWall` | Bütün duvarlar ({{n}}) | All walls ({{n}}) |
 | `pagesUsed` | {{count}} sayfa, 1/{{scale}} ölçekle hazırlandı. | {{count}} pages were made at 1/{{scale}}. (one: 1 page was made at 1/{{scale}}.) |
-| `severalNoMarks` | Bu ölçekte kapak açılışları gösterilmez. 1/20 seçersen duvarlar ayrı sayfalara bölünebilir; bir duvar tek başına sığmazsa dosya hazırlanmaz. | Door openings are not shown at this scale. At 1/20 the walls may be split over several pages; if one wall does not fit by itself, no file is made. |
+| `severalNoMarks` | Bu ölçekte kapak açılışları gösterilmez. 1/20 seçersen duvarlar ayrı sayfalara bölünebilir; bir duvar kendi sayfasına sığmazsa dosya hazırlanmaz. | Door openings are not shown at this scale. At 1/20 the walls may be split over several pages; if one wall does not fit on a page of its own, no file is made. |
 | `hintSeveral` | Seçilen duvarlar aynı ölçekte yan yana; kapı ve pencereler, dolap modülleri, ölçüler ve kotlar. | The chosen walls beside each other at one scale, with their doors and windows, cabinet modules, dimensions and levels. |
+| `mayFitAlone` | Bu duvarı tek başına seçersen sığabilir. | This wall may fit if you choose it alone. |
 | `failedSeveral` | Bu duvarlar çizilemedi. Hiçbir dosya indirilmedi. | These walls could not be drawn. Nothing was downloaded. |
 
 ### 14.8 Goldens and tests
